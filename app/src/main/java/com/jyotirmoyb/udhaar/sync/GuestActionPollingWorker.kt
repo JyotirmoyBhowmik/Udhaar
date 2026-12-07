@@ -70,11 +70,10 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
 
             if (firestore == null) return Result.success()
 
-            // 2. Query the lender's ACTIVE links (limit 50 as permitted by rules)
+            // 2. Query the lender's links (limit 50 as permitted by rules) and filter ACTIVE in memory
             val linksSnapshot = withTimeoutOrNull(10000L) {
                 firestore.collection("guestLinks")
                     .whereEqualTo("ownerUid", ownerUid)
-                    .whereEqualTo("status", "ACTIVE")
                     .limit(50)
                     .get()
                     .await()

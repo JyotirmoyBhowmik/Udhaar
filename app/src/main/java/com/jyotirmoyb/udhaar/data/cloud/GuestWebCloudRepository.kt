@@ -175,26 +175,32 @@ open class GuestWebCloudRepository @Inject constructor(
         val cleanEmail = expectedGuestEmail.trim().lowercase()
         val emailHash = if (cleanEmail.isNotBlank()) sha256Hex(cleanEmail) else null
 
+        val normalizedCurrency = if (currency.equals("NPR", ignoreCase = true)) "NPR" else "INR"
+        val normalizedRole = if (counterpartyRole.equals("LENDER", ignoreCase = true)) "LENDER" else "BORROWER"
+        val safeNote = if (allowNote && note.isNotBlank()) note.trim().take(500) else null
+
         val docData = mutableMapOf<String, Any?>(
             "schemaVersion" to 1L,
             "ownerUid" to currentUser.uid,
-            "recordId" to recordId,
+            "recordId" to recordId.take(128),
             "status" to "ACTIVE",
             "createdAtMs" to now,
             "updatedAtMs" to now,
             "expiresAtMs" to expiresAt,
             "allowedActions" to finalAllowedActions,
-            "borrowerDisplayName" to borrowerName,
-            "lenderDisplayName" to lenderName,
+            "borrowerDisplayName" to borrowerName.take(120),
+            "lenderDisplayName" to lenderName.take(120),
             "principalPaise" to principalAmountPaise,
             "paidPaise" to amountPaidPaise,
             "payableAmountPaise" to payableAmount,
             "dueDateMs" to expiryDateMillis,
-            "lenderUpiId" to if (showUpiQr && lenderUpiId.isNotBlank()) lenderUpiId else null,
+            "lenderUpiId" to if (showUpiQr && lenderUpiId.isNotBlank()) lenderUpiId.trim().take(128) else null,
             "verificationLevel" to verificationLevel,
             "expectedGuestEmailHash" to emailHash,
             "allowScreenshotProof" to allowAttachments,
-            "counterpartyRole" to counterpartyRole
+            "counterpartyRole" to normalizedRole,
+            "currency" to normalizedCurrency,
+            "note" to safeNote
         )
 
         // [BLAZE-DISABLED START] reason: an OTP stored in a readable document provides no security on Spark | restore: restore server-generated OTP when upgrading to Blaze plan with secure Cloud Functions verification
@@ -329,10 +335,12 @@ open class GuestWebCloudRepository @Inject constructor(
                 else -> {
                     val querySnap = firestore.collection("guestLinks")
                         .whereEqualTo("ownerUid", currentUser.uid)
-                        .whereEqualTo("recordId", recordIdOrSecretOrLinkId)
+                        .limit(50)
                         .get(Source.SERVER)
                         .await()
-                    querySnap.documents.firstOrNull()?.id ?: return@withContext false
+                    querySnap.documents
+                        .firstOrNull { it.getString("recordId") == recordIdOrSecretOrLinkId }
+                        ?.id ?: return@withContext false
                 }
             }
 

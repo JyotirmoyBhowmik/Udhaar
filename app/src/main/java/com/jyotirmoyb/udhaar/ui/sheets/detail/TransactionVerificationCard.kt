@@ -389,10 +389,11 @@ fun TransactionVerificationCard(
             }
         }
 
-        if (tx.needsMyConfirmation ||
+        val isWaitingOnActiveWebLink = !tx.needsMyConfirmation && tx.webLinkStatus == "ACTIVE"
+        val isReviewableStatus = tx.needsMyConfirmation ||
             tx.verificationStatus == VerificationStatus.PENDING ||
             tx.verificationStatus == VerificationStatus.EDITED_AFTER_CONFIRM
-        ) {
+        if (!isWaitingOnActiveWebLink && isReviewableStatus) {
             if (showDisputeInput) {
                 OutlinedTextField(
                     value = disputeReasonInput,

@@ -536,13 +536,18 @@ open class GuestWebRepository @Inject constructor(
         )
         dao.updateTransaction(updatedTx)
 
+        val cleanReason = reason.trim().take(300)
         AuditTrailHelper.appendLocalAuditEvent(
             dao = dao,
             transactionId = tx.id,
             eventType = AuditEventType.EXTENSION_DECLINED,
             actorUserId = settings.cloudUserId,
             actorName = settingsRepository.resolveSelfDisplayName(settings),
-            summaryText = "Proposed return date declined"
+            summaryText = if (cleanReason.isNotBlank()) {
+                "Proposed return date declined ($cleanReason)"
+            } else {
+                "Proposed return date declined"
+            }
         )
 
         val linkId = if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
@@ -557,7 +562,7 @@ open class GuestWebRepository @Inject constructor(
                                 .update(
                                     mapOf(
                                         "status" to "REJECTED",
-                                        "rejectReason" to reason.ifBlank { "Declined" },
+                                        "rejectReason" to cleanReason.ifBlank { "Declined" },
                                         "reviewedAtMs" to System.currentTimeMillis()
                                     )
                                 ).await()

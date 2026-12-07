@@ -4,13 +4,17 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +53,7 @@ import com.jyotirmoyb.udhaar.data.UdhaarRepository
 import com.jyotirmoyb.udhaar.notification.ChatNotificationHelper
 import com.jyotirmoyb.udhaar.notification.ReminderReceiver
 import com.jyotirmoyb.udhaar.ui.UdhaarViewModel
+import com.jyotirmoyb.udhaar.ui.theme.AppThemeMode
 import com.jyotirmoyb.udhaar.ui.theme.UdhaarTheme
 import com.jyotirmoyb.udhaar.util.DeviceContactHelper
 import com.jyotirmoyb.udhaar.util.ExternalBrowserHelper
@@ -72,8 +78,12 @@ open class MainActivity : FragmentActivity() {
     private var pendingShowUpdates by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
+        disableNavBarContrastScrim()
         // Telemetry starts strictly OFF until user consent is verified
         TelemetryManager.setConsent(applicationContext, enabled = false)
         ReminderReceiver.ensureNotificationChannel(this)
@@ -93,6 +103,14 @@ open class MainActivity : FragmentActivity() {
                 factory = UdhaarViewModel.Factory(repo, applicationContext)
             )
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val isSystemDark = isSystemInDarkTheme()
+            val isDarkTheme = uiState.userSettings.themeMode == AppThemeMode.OBSIDIAN_DARK ||
+                (uiState.userSettings.themeMode == AppThemeMode.SYSTEM_DEFAULT && isSystemDark)
+
+            DisposableEffect(isDarkTheme) {
+                applySystemBarsEdgeToEdge(isDarkTheme)
+                onDispose {}
+            }
 
             LaunchedEffect(uiState.userSettings.analyticsCrashConsent) {
                 TelemetryManager.setConsent(
@@ -176,6 +194,25 @@ open class MainActivity : FragmentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun applySystemBarsEdgeToEdge(isDarkTheme: Boolean) {
+        val barStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle
+        )
+        disableNavBarContrastScrim()
+    }
+
+    private fun disableNavBarContrastScrim() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
         }
     }
 

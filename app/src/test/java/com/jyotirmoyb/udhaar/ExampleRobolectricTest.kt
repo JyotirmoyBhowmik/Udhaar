@@ -282,7 +282,12 @@ class ExampleRobolectricTest {
             composeRule.onNode(androidx.compose.ui.test.hasTestTag(sectionTag)).assertExists()
         }
 
-        // Last button inside About section is reachable
+        // Expand About section and verify last button inside About section is reachable
+        composeRule.onNode(androidx.compose.ui.test.hasTestTag("section_about_header"))
+            .performClick()
+        composeRule.waitForIdle()
+        settingsList.performScrollToNode(androidx.compose.ui.test.hasTestTag("section_about"))
+        composeRule.waitForIdle()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("contact_admin_button")).assertExists()
     }
 
@@ -298,11 +303,15 @@ class ExampleRobolectricTest {
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("settings_lazy_column"))
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("section_about"))
         composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasTestTag("section_about_header"))
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("contact_admin_button")).assertExists()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("save_settings_button")).assertExists()
 
         // Open Share App ModalBottomSheet from Settings and verify last button (copy_app_link_button) is reachable
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("open_share_app_modal_from_settings"))
+            .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("copy_app_link_button"))
@@ -318,8 +327,11 @@ class ExampleRobolectricTest {
     fun `landscape 640x360 - Settings and UPI QR ModalBottomSheet scroll to last button`() {
         authenticateVerifiedSessionForDashboardUiTests()
 
-        // Open Settings in landscape and launch UPI QR ModalBottomSheet
+        // Open Settings in landscape, expand Profile & UPI section, and launch UPI QR ModalBottomSheet
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("open_settings_button"))
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasTestTag("section_profile_and_upi_header"))
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("settings_open_upi_qr_button"))
@@ -334,6 +346,9 @@ class ExampleRobolectricTest {
         // Scroll Settings in landscape to About section while sticky Save button stays accessible
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("settings_lazy_column"))
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("section_about"))
+        composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasTestTag("section_about_header"))
+            .performClick()
         composeRule.waitForIdle()
         composeRule.onNode(androidx.compose.ui.test.hasTestTag("contact_admin_button"))
             .performScrollTo()

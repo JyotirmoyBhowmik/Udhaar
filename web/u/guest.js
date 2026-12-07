@@ -229,9 +229,6 @@
       amount_lent_label: "दी गई रकम",
       amount_borrowed_label: "ली गई रकम",
       amount_generic_label: "रकम",
-      label_enter_amount: "सहमत कारोबार रकम प्रविष्ट गर्नुहोस् (₹)",
-      hint_enter_amount: "पुष्टि गर्नु अघि ह्वाट्सएपमा सहमत रकम प्रविष्ट गर्नुहोस्।",
-      error_amount_required: "कृपया पुष्टि गर्नु अघि मान्य रकम प्रविष्ट गर्नुहोस्।",
       label_enter_amount: "सहमति राशि दर्ज करें (₹)",
       hint_enter_amount: "पुष्टि करने से पहले व्हाट्सएप पर सहमत राशि दर्ज करें।",
       error_amount_required: "कृपया पुष्टि करने से पहले वैध राशि दर्ज करें।",
@@ -1400,8 +1397,7 @@
         const proofRef = services.sdk.doc(services.db, "guestLinks", linkId, "actions", actionType, "proof", "image");
         await services.sdk.setDoc(proofRef, {
           mime: payload.proofMime && ["image/webp", "image/jpeg"].includes(payload.proofMime) ? payload.proofMime : "image/webp",
-          dataB64: String(payload.proofDataB64),
-          createdAtMs: nowMs
+          dataB64: String(payload.proofDataB64)
         });
       } catch (proofErr) {
         console.warn("[Udhaar] Proof upload failed (action was recorded):", proofErr ? (proofErr.name || "Error") : "Unknown");

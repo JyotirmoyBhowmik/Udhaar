@@ -143,6 +143,8 @@ open class PaymentRepository(
 
         if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && transaction.remoteId.isNotBlank()) {
             runCatching {
+                val safeRemoteId = transaction.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+                val safePaymentId = remotePaymentId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                 val participants = listOfNotNull(
                     settings.cloudUserId.takeIf { it.isNotBlank() },
                     transaction.counterpartyUserId.takeIf { it.isNotBlank() }
@@ -151,13 +153,13 @@ open class PaymentRepository(
                     note.trim(),
                     transaction.remoteId,
                     transaction.shareToken
-                )
+                ).take(1024)
                 cloudRepository?.createPartialPayment(
                     CloudPartialPayment(
-                        paymentId = remotePaymentId,
-                        remoteId = transaction.remoteId,
+                        paymentId = safePaymentId,
+                        remoteId = safeRemoteId,
                         recordedByUid = settings.cloudUserId,
-                        recordedByName = effectiveActor,
+                        recordedByName = effectiveActor.ifBlank { "Party" }.take(100),
                         participantUids = participants,
                         amount = InterestCalculator.paiseToRupees(cleanPaymentPaise),
                         paymentMode = paymentMode.name,
@@ -167,7 +169,7 @@ open class PaymentRepository(
                     )
                 )
                 cloudRepository?.updateSharedRecordTermsOrStatus(
-                    remoteId = transaction.remoteId,
+                    remoteId = safeRemoteId,
                     updates = mapOf(
                         "amountPaid" to InterestCalculator.paiseToRupees(updatedPaidPaise),
                         "isSettled" to nowSettled
@@ -214,9 +216,11 @@ open class PaymentRepository(
             payment.remotePaymentId.isNotBlank()
         ) {
             runCatching {
+                val safeRemoteId = transaction.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+                val safePaymentId = payment.remotePaymentId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                 cloudRepository?.acknowledgePartialPayment(
-                    remoteId = transaction.remoteId,
-                    paymentId = payment.remotePaymentId,
+                    remoteId = safeRemoteId,
+                    paymentId = safePaymentId,
                     acknowledgedByUid = settings.cloudUserId,
                     acknowledgedAtMillis = nowMillis
                 )
@@ -252,5 +256,18 @@ open class PaymentRepository(
             settledAtMillis = if (nowSettled) transaction.settledAtMillis else null
         )
         dao.deletePartialPaymentAtomic(payment, updatedTx)
+        val settings = settingsRepository.userSettings.first()
+        if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && transaction.remoteId.isNotBlank()) {
+            runCatching {
+                val safeRemoteId = transaction.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+                cloudRepository?.updateSharedRecordTermsOrStatus(
+                    remoteId = safeRemoteId,
+                    updates = mapOf(
+                        "amountPaid" to InterestCalculator.paiseToRupees(updatedPaidPaise),
+                        "isSettled" to nowSettled
+                    )
+                )
+            }
+        }
     }
 }

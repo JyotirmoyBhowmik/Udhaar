@@ -259,8 +259,16 @@ class VerificationViewModel @Inject constructor(
 
     fun suggestCounterDate(transactionId: Long, counterDateMillis: Long) {
         viewModelScope.launch {
-            guestWebRepository.declineDateProposal(transactionId, "Counter proposed")
-            // Optionally update notes or send suggestion
+            val formattedDate = com.jyotirmoyb.udhaar.util.InterestCalculator.formatDate(counterDateMillis)
+            val ok = guestWebRepository.declineDateProposal(
+                transactionId = transactionId,
+                reason = "Counter date suggested: $formattedDate"
+            )
+            if (ok) {
+                appStateHolder.setSuccessAnimation(
+                    SuccessAnimationEvent(message = "Counter date suggested: $formattedDate")
+                )
+            }
         }
     }
 

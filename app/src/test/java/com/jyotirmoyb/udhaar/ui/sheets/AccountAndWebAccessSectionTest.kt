@@ -191,6 +191,10 @@ class AccountAndWebAccessSectionTest {
             }
         }
 
+        // Expand collapsible Account & Web Access section
+        composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
         // Switch from Sign In to Sign Up mode
         composeRule.onNodeWithTag("btn_toggle_auth_mode").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -249,6 +253,10 @@ class AccountAndWebAccessSectionTest {
             }
         }
 
+        // Expand collapsible Account & Web Access section
+        composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
         // Open re-authenticate panel and verify password re-auth
         composeRule.onNodeWithTag("btn_open_reauth").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -292,6 +300,8 @@ class AccountAndWebAccessSectionTest {
             }
         }
 
+        composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_delete_cloud_data").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_confirm_delete_cloud_data").performClick()
@@ -333,6 +343,8 @@ class AccountAndWebAccessSectionTest {
             }
         }
 
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         val accountTags = listOf(
             "btn_sync_now",
@@ -394,7 +406,9 @@ class AccountAndWebAccessSectionTest {
             }
         }
 
-        // Tap Delete My Account and Data button
+        // Expand collapsible section and tap Delete My Account and Data button
+        composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_delete_account_and_data").performScrollTo().performClick()
         composeRule.waitForIdle()
 

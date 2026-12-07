@@ -306,6 +306,13 @@ open class VerificationCloudRepository(
             } else {
                 record.verificationStatus
             }
+            val docRef = db.collection("shared_records").document(record.remoteId)
+            val existing = runCatching { docRef.get().await() }.getOrNull()
+            if (existing != null && existing.exists()) {
+                val updates = buildSharedRecordReshareUpdates(existing, record, normalizedStatus)
+                docRef.update(updates).await()
+                return
+            }
             val data = mapOf(
                 "remoteId" to record.remoteId,
                 "creatorUid" to record.creatorUid,
@@ -335,10 +342,45 @@ open class VerificationCloudRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("shared_records").document(record.remoteId).set(data).await()
+            docRef.set(data).await()
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
         }
+    }
+
+    private fun buildSharedRecordReshareUpdates(
+        existing: com.google.firebase.firestore.DocumentSnapshot,
+        record: CloudSharedRecord,
+        normalizedStatus: String
+    ): Map<String, Any> {
+        val existingStatus = existing.getString("verificationStatus").orEmpty()
+        val safeStatus = when {
+            existingStatus == "CONFIRMED" && normalizedStatus == "CONFIRMED" -> "EDITED_AFTER_CONFIRM"
+            normalizedStatus == "CONFIRMED" -> "PENDING"
+            else -> normalizedStatus
+        }
+        return mapOf(
+            "lenderName" to record.lenderName.ifBlank { "Lender" }.take(100),
+            "borrowerName" to record.borrowerName.ifBlank { "Borrower" }.take(100),
+            "currency" to record.currency,
+            "principalAmount" to record.principalAmount.coerceAtLeast(0.01),
+            "amountPaid" to record.amountPaid.coerceAtLeast(0.0),
+            "paymentMode" to record.paymentMode,
+            "isInterestEnabled" to record.isInterestEnabled,
+            "interestType" to record.interestType,
+            "interestRate" to record.interestRate.coerceAtLeast(0.0),
+            "interestRatePeriod" to record.interestRatePeriod,
+            "compoundFrequency" to record.compoundFrequency,
+            "startDateMillis" to record.startDateMillis.coerceAtLeast(0L),
+            "expiryDateMillis" to record.expiryDateMillis.coerceAtLeast(-1L),
+            "contentHash" to record.contentHash.take(128),
+            "verificationStatus" to safeStatus,
+            "disputeReason" to record.disputeReason.take(500),
+            "encryptedNotes" to record.encryptedNotes.take(2000),
+            "attachmentRefs" to record.attachmentRefs.take(10),
+            "isSettled" to record.isSettled,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
     }
 
     suspend fun upsertSharedRecordForBackup(record: CloudSharedRecord) {

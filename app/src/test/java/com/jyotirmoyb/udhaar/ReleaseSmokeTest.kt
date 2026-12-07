@@ -418,6 +418,13 @@ class ReleaseSmokeTest {
             "Broad com.jyotirmoyb.udhaar.security.** keep must be removed",
             proguardText.contains("-keep class com.jyotirmoyb.udhaar.security.**")
         )
-        assertFalse(proguardText.contains("-dontobfuscate"))
+        val activeProguardLines = proguardText.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+        assertFalse(activeProguardLines.any { it.startsWith("-dontobfuscate") })
+        assertFalse(
+            "R8 DEX bytecode optimization must remain enabled",
+            activeProguardLines.any { it.startsWith("-dontoptimize") }
+        )
     }
 }

@@ -55,6 +55,8 @@ object ForegroundGuestActionListener {
         }
     }
 
+    private val attachedActionListeners = mutableMapOf<String, ListenerRegistration>()
+
     private fun register(reg: ListenerRegistration) {
         synchronized(activeRegistrations) {
             activeRegistrations.add(reg)
@@ -68,7 +70,6 @@ object ForegroundGuestActionListener {
     ): ListenerRegistration {
         return firestore.collection("guestLinks")
             .whereEqualTo("ownerUid", ownerUid)
-            .whereEqualTo("status", "ACTIVE")
             .limit(50)
             .addSnapshotListener { linksSnapshot, err ->
                 if (err != null || linksSnapshot == null) {
@@ -78,9 +79,25 @@ object ForegroundGuestActionListener {
                 val now = System.currentTimeMillis()
                 processedRecently.entries.removeIf { now - it.value > 60_000L }
 
+                val activeLinkIds = mutableSetOf<String>()
                 for (linkDoc in linksSnapshot.documents) {
                     if (linkDoc.getString("status") != "ACTIVE") continue
-                    register(attachActionsListener(context, ownerUid, linkDoc))
+                    val expiresAtMs = linkDoc.getLong("expiresAtMs") ?: Long.MAX_VALUE
+                    if (expiresAtMs <= now) continue
+                    activeLinkIds.add(linkDoc.id)
+                    synchronized(attachedActionListeners) {
+                        if (!attachedActionListeners.containsKey(linkDoc.id)) {
+                            val reg = attachActionsListener(context, ownerUid, linkDoc)
+                            attachedActionListeners[linkDoc.id] = reg
+                            register(reg)
+                        }
+                    }
+                }
+                synchronized(attachedActionListeners) {
+                    val staleIds = attachedActionListeners.keys.filterNot { it in activeLinkIds }
+                    staleIds.forEach { staleId ->
+                        attachedActionListeners.remove(staleId)?.remove()
+                    }
                 }
             }
     }
@@ -415,6 +432,9 @@ object ForegroundGuestActionListener {
     }
 
     fun stop() {
+        synchronized(attachedActionListeners) {
+            attachedActionListeners.clear()
+        }
         synchronized(activeRegistrations) {
             for (reg in activeRegistrations) {
                 runCatching { reg.remove() }

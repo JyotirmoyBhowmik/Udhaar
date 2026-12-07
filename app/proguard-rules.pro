@@ -7,12 +7,10 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# 1. Crash Diagnostics & Fast Cloud Bundling
-# Keep line numbers & source file attribute for ReTrace. Skip heavy multi-pass
-# bytecode optimization so cloud bundleRelease finishes well within timeout
-# while preserving full class/method shrinking, dead-code removal & obfuscation.
+# 1. Crash Diagnostics & R8 Full-Mode Optimization
+# Keep line numbers & source file attribute for Play Console / Crashlytics ReTrace.
+# Keep full R8 DEX bytecode optimization enabled for Play Console vitals.
 # -----------------------------------------------------------------------------
--dontoptimize
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
@@ -28,7 +26,10 @@
 -keep class com.jyotirmoyb.udhaar.widget.UdhaarWidgetProvider { public <init>(); }
 
 # -----------------------------------------------------------------------------
-# 3. Hilt & WorkManager Assisted-Injected Workers
+# 3. Hilt & WorkManager Assisted-Injected Workers & ViewModels
+# (Hilt, Dagger, Lifecycle, and AAPT2 ship their own consumer ProGuard rules;
+# avoid broad wildcard keeps on Activity/Service/ViewModel/dagger.hilt.** so R8
+# can optimize and shrink methods across the app.)
 # -----------------------------------------------------------------------------
 -keep class com.jyotirmoyb.udhaar.backup.DriveBackupWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters, ...);
@@ -42,22 +43,15 @@
 -keepclassmembers class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class * extends androidx.hilt.work.WorkerFactory { *; }
+-keep class * extends androidx.hilt.work.WorkerFactory {
+    public <init>(...);
+}
 -keep @androidx.hilt.work.HiltWorker class * {
     public <init>(android.content.Context, androidx.work.WorkerParameters, ...);
 }
-
-# Hilt Components and ViewModels
--keep class * extends android.app.Application { *; }
--keep class * extends android.app.Service { *; }
--keep class * extends android.content.BroadcastReceiver { *; }
--keep class * extends android.app.Activity { *; }
--keep @dagger.hilt.android.lifecycle.HiltViewModel class * { *; }
--keep class * extends androidx.lifecycle.ViewModel { *; }
--keep class dagger.hilt.** { *; }
--keep interface dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
--keep interface javax.inject.** { *; }
+-keep @dagger.hilt.android.lifecycle.HiltViewModel class * {
+    public <init>(...);
+}
 
 # -----------------------------------------------------------------------------
 # 4. Room Database, Entities, DAOs & TypeConverters
@@ -100,25 +94,20 @@
 -keep class com.jyotirmoyb.udhaar.data.GuestDateProposalData { *; }
 
 # -----------------------------------------------------------------------------
-# 6. kotlinx.serialization & Gson Models
+# 6. kotlinx.serialization Models
+# (kotlinx-serialization-common.pro already provides conditional -if rules for
+# Companion and serializer() on @Serializable classes.)
 # -----------------------------------------------------------------------------
 -dontnote kotlinx.serialization.SerializationKt
--keepclassmembers class * {
-    *** Companion;
-}
--keepclasseswithmembers class * {
-    kotlinx.serialization.KSerializer serializer(...);
-}
 -keep @kotlinx.serialization.Serializable class * { *; }
+-keep @kotlinx.serialization.Serializable class com.jyotirmoyb.udhaar.sync.** { *; }
 -keep class *$$serializer { *; }
 -keepclassmembers class *$$serializer {
     public static final *$$serializer INSTANCE;
 }
--keep class com.jyotirmoyb.udhaar.sync.** { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }
--keep class com.google.gson.** { *; }
 
 # -----------------------------------------------------------------------------
 # 7. Enum values() / valueOf(String) used by Room TypeConverters & JSON Backup
@@ -151,7 +140,6 @@
 -keep interface net.zetetic.database.sqlcipher.** { *; }
 
 # -----------------------------------------------------------------------------
-# 11. Google Tink Reflective Key Managers (AndroidX Security Crypto)
+# 11. Google Tink Non-Android Warning Suppression (Tink ships its own rules)
 # -----------------------------------------------------------------------------
--keep class com.google.crypto.tink.** { *; }
 -dontwarn com.google.crypto.tink.**
