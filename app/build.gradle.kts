@@ -310,6 +310,12 @@ ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+composeCompiler {
+  includeSourceInformation = false
+  includeTraceMarkers = false
+  includeComposeMappingFile = false
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -363,7 +369,7 @@ dependencies {
   implementation(libs.firebase.auth)
   implementation(libs.firebase.messaging)
   // [BLAZE-DISABLED] firebase-functions & firebase-storage: Preserved for Blaze plan upgrade; unused in Spark mode.
-  implementation(libs.firebase.functions)
+  // implementation(libs.firebase.functions)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)

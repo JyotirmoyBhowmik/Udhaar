@@ -56,7 +56,7 @@
 # -----------------------------------------------------------------------------
 # 4. Room Database, Entities, DAOs & TypeConverters
 # -----------------------------------------------------------------------------
--keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase { void <init>(); }
 -keep class * extends androidx.room.RoomDatabase$Callback { *; }
 -keep class * extends androidx.room.migration.Migration { *; }
 -keep @androidx.room.Entity class * { *; }
@@ -67,7 +67,7 @@
 -keepclassmembers class com.jyotirmoyb.udhaar.data.UdhaarTypeConverters { *; }
 
 # -----------------------------------------------------------------------------
-# 5. Firebase Models (Firestore toObject JavaBean Property Mapping)
+# 5. Firebase Models (Firestore DTOs & Guest Action Models)
 # -----------------------------------------------------------------------------
 -keepclassmembers class * {
     @com.google.firebase.firestore.PropertyName <fields>;
@@ -99,20 +99,17 @@
 # Companion and serializer() on @Serializable classes.)
 # -----------------------------------------------------------------------------
 -dontnote kotlinx.serialization.SerializationKt
--keep @kotlinx.serialization.Serializable class * { *; }
+-keep @kotlinx.serialization.Serializable class com.jyotirmoyb.udhaar.** { *; }
 -keep @kotlinx.serialization.Serializable class com.jyotirmoyb.udhaar.sync.** { *; }
--keep class *$$serializer { *; }
--keepclassmembers class *$$serializer {
-    public static final *$$serializer INSTANCE;
-}
--keepclassmembers class * {
-    @com.google.gson.annotations.SerializedName <fields>;
+-keep class com.jyotirmoyb.udhaar.**$$serializer { *; }
+-keepclassmembers class com.jyotirmoyb.udhaar.**$$serializer {
+    public static final ** INSTANCE;
 }
 
 # -----------------------------------------------------------------------------
 # 7. Enum values() / valueOf(String) used by Room TypeConverters & JSON Backup
 # -----------------------------------------------------------------------------
--keepclassmembers enum ** {
+-keepclassmembers enum com.jyotirmoyb.udhaar.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
