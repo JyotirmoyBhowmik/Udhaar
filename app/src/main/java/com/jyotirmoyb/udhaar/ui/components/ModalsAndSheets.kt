@@ -223,6 +223,7 @@ fun ProfileSettingsModal(
     onGenerateRecoveryKey: ((onKeyReady: (String) -> Unit) -> Unit)? = null,
     onSaveRecoveryKey: (String) -> Unit = {},
     onTestMyBackup: (() -> Unit)? = null,
+    initialCategory: String = "ALL",
     onDismiss: () -> Unit
 ) {
     SettingsScreen(
@@ -269,6 +270,7 @@ fun ProfileSettingsModal(
         onGroupRecordsByPersonChange = onGroupRecordsByPersonChange,
         onGenerateRecoveryKey = onGenerateRecoveryKey,
         onTestMyBackup = onTestMyBackup,
+        initialCategory = initialCategory,
         onDismiss = onDismiss
     )
 }

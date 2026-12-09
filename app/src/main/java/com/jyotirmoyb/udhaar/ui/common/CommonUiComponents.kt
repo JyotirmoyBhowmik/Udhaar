@@ -113,7 +113,7 @@ fun SettingsSectionCard(
 ) {
     @Suppress("UNUSED_VARIABLE")
     val ignoredSectionNumber = sectionNumber
-    var isExpanded by androidx.compose.runtime.saveable.rememberSaveable {
+    var isExpanded by androidx.compose.runtime.saveable.rememberSaveable(initiallyExpanded) {
         androidx.compose.runtime.mutableStateOf(initiallyExpanded)
     }
     Column(

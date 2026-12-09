@@ -134,6 +134,7 @@ fun SettingsScreen(
     onGroupRecordsByPersonChange: (Boolean) -> Unit = {},
     onGenerateRecoveryKey: ((onKeyReady: (String) -> Unit) -> Unit)? = null,
     onTestMyBackup: (() -> Unit)? = null,
+    initialCategory: String = "ALL",
     onDismiss: () -> Unit
 ) {
     SecureScreenEffect(enabled = false)
@@ -249,7 +250,7 @@ fun SettingsScreen(
         )
     }
 
-    var selectedCategory by rememberSaveable { mutableStateOf("ALL") }
+    var selectedCategory by rememberSaveable(initialCategory) { mutableStateOf(initialCategory) }
     val categories = listOf(
         "ALL" to R.string.settings_cat_all,
         "PROFILE" to R.string.settings_cat_profile,
@@ -627,7 +628,8 @@ fun SettingsScreen(
                                 persistImmediately()
                             },
                             onOpenReceivedVerificationLink = onOpenReceivedVerificationLink,
-                            onDeleteMyCloudDataCallback = onDeleteMyCloudData
+                            onDeleteMyCloudDataCallback = onDeleteMyCloudData,
+                            initiallyExpanded = (selectedCategory == "ACCOUNT")
                         )
                     }
                 }

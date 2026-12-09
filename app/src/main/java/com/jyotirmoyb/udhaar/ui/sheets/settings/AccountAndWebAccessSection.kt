@@ -51,7 +51,8 @@ fun AccountAndWebAccessSection(
     onCloudVerificationConsentChange: ((Boolean) -> Unit)? = null,
     onOpenReceivedVerificationLink: ((String) -> Unit)? = null,
     onDeleteMyCloudDataCallback: () -> Unit = {},
-    onAccountAndDataDeletedCallback: () -> Unit = {}
+    onAccountAndDataDeletedCallback: () -> Unit = {},
+    initiallyExpanded: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -306,6 +307,7 @@ fun AccountAndWebAccessSection(
         title = stringResource(R.string.account_unified_title),
         subtitle = stringResource(R.string.account_unified_subtitle),
         testTag = "settings_account_web_section",
+        initiallyExpanded = initiallyExpanded,
         statusBadge = {
             CloudSyncLiveStatusPill(
                 isSignedIn = isSignedIn,

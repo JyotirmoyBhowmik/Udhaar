@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.outlined.Settings
 import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
@@ -81,6 +85,80 @@ internal enum class HomePillTab {
 internal fun compactCurrencyDisplay(raw: String): String =
     raw.replace("₹ ", "₹\u200A").replace("रू ", "रू\u200A")
 
+data class HomeSyncBadgeState(
+    val isSignedIn: Boolean = false,
+    val isEmailVerified: Boolean = false,
+    val isCloudSyncEnabled: Boolean = false,
+    val waitingCount: Int = 0,
+    val hasError: Boolean = false
+)
+
+@Composable
+fun HomeSyncStatusPill(
+    state: HomeSyncBadgeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val needsAttention = state.hasError || (state.isSignedIn && !state.isEmailVerified)
+    val isSynced = state.isSignedIn && state.isEmailVerified && state.isCloudSyncEnabled && state.waitingCount <= 0 && !needsAttention
+    val isWaiting = state.isSignedIn && state.isEmailVerified && state.isCloudSyncEnabled && state.waitingCount > 0 && !needsAttention
+
+    val containerColor = when {
+        needsAttention -> MaterialTheme.colorScheme.errorContainer
+        isWaiting -> MaterialTheme.colorScheme.tertiaryContainer
+        isSynced -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when {
+        needsAttention -> MaterialTheme.colorScheme.onErrorContainer
+        isWaiting -> MaterialTheme.colorScheme.onTertiaryContainer
+        isSynced -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val label = when {
+        needsAttention -> stringResource(R.string.sync_pill_needs_attention)
+        isWaiting -> stringResource(R.string.sync_pill_waiting_fmt, state.waitingCount)
+        isSynced -> stringResource(R.string.sync_pill_synced)
+        else -> stringResource(R.string.sync_pill_offline)
+    }
+    val accessibilityLabel = stringResource(R.string.cd_home_sync_status)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = "$accessibilityLabel: $label" }
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("home_sync_status_pill"),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = containerColor
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(contentColor)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun DashboardTopHeaderBar(
     themeSubtitle: String,
@@ -94,7 +172,9 @@ internal fun DashboardTopHeaderBar(
     onSettingsClick: () -> Unit,
     onSelectActiveTab: () -> Unit,
     onSelectPeopleTab: () -> Unit,
-    onSelectHistoryTab: () -> Unit
+    onSelectHistoryTab: () -> Unit,
+    syncBadgeState: HomeSyncBadgeState? = null,
+    onSyncPillClick: () -> Unit = onSettingsClick
 ) {
     Column(
         modifier = Modifier
@@ -113,20 +193,31 @@ internal fun DashboardTopHeaderBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.ui_str_udhaar_ffc4fd),
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = SpaceGroteskFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 24.sp,
-                        letterSpacing = 0.sp
-                    ),
-                    color = PureBlack,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.ui_str_udhaar_ffc4fd),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = SpaceGroteskFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 24.sp,
+                            letterSpacing = 0.sp
+                        ),
+                        color = PureBlack,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (syncBadgeState != null) {
+                        HomeSyncStatusPill(
+                            state = syncBadgeState,
+                            onClick = onSyncPillClick
+                        )
+                    }
+                }
                 Text(
                     text = themeSubtitle,
                     style = MaterialTheme.typography.bodyLarge.copy(

@@ -76,6 +76,7 @@ open class MainActivity : FragmentActivity() {
     private var pendingChatPartyName by mutableStateOf<String?>(null)
     private var pendingRemoteRecordId by mutableStateOf<String?>(null)
     private var pendingShowUpdates by mutableStateOf(false)
+    private var pendingOpenAddUdhaar by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -191,6 +192,14 @@ open class MainActivity : FragmentActivity() {
                             }
                         }
 
+                        val shouldOpenAddUdhaar = pendingOpenAddUdhaar
+                        LaunchedEffect(shouldOpenAddUdhaar) {
+                            if (shouldOpenAddUdhaar) {
+                                viewModel.openAddTransaction()
+                                pendingOpenAddUdhaar = false
+                            }
+                        }
+
                         UdhaarApp(viewModel = viewModel)
                     }
                 }
@@ -248,6 +257,11 @@ open class MainActivity : FragmentActivity() {
         val showUpdates = intent.getBooleanExtra(com.jyotirmoyb.udhaar.notification.GuestActionNotificationHelper.EXTRA_SHOW_UPDATES, false)
         if (showUpdates) {
             pendingShowUpdates = true
+        }
+
+        val openAddUdhaar = intent.getBooleanExtra(com.jyotirmoyb.udhaar.widget.UdhaarWidgetProvider.EXTRA_OPEN_ADD_UDHAAR, false)
+        if (openAddUdhaar) {
+            pendingOpenAddUdhaar = true
         }
 
         // Validate chat thread keys and record IDs against max length and safe character set

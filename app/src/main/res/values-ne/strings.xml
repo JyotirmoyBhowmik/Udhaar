@@ -1320,4 +1320,10 @@
     <string name="quick_payment_amount_label">प्राप्त / तिरिएको रकम</string>
     <string name="quick_payment_save_btn">भुक्तानी सुरक्षित गर्नुहोस्</string>
     <string name="quick_payment_full_chip">पूरा बाँकी</string>
+    <string name="widget_label_to_receive">लिनुपर्ने</string>
+    <string name="widget_label_to_pay">तिर्नुपर्ने</string>
+    <string name="widget_overdue_fmt">%1$d म्याद नाघेको</string>
+    <string name="widget_all_clear">सबै ठीक छ</string>
+    <string name="widget_add_udhaar_btn">+ थप्नुहोस्</string>
+    <string name="cd_home_sync_status">खाता र क्लाउड सिंक स्थिति</string>
 </resources>

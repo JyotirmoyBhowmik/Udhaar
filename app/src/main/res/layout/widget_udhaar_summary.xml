@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#000000"
+    android:background="@drawable/bg_widget_card"
     android:padding="12dp">
 
     <!-- Header -->
@@ -18,31 +18,54 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="UDHAAR"
+            android:text="@string/app_name"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold"
-            android:fontFamily="monospace" />
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/widget_overdue_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="#333333"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="0 OVERDUE"
+            android:background="@drawable/bg_widget_pill_clear"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:layout_marginEnd="6dp"
+            android:text="@string/widget_all_clear"
             android:textColor="#FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold"
-            android:fontFamily="monospace" />
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/widget_add_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="32dp"
+            android:minWidth="56dp"
+            android:gravity="center"
+            android:background="@drawable/bg_widget_add_btn"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="@string/widget_add_udhaar_btn"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:maxLines="1" />
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#333333"
-        android:layout_marginVertical="8dp" />
+        android:background="#2A2F35"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp" />
 
     <!-- Totals Row -->
     <LinearLayout
@@ -62,28 +85,32 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="TO RECEIVE"
-                android:textColor="#888888"
-                android:textSize="9sp"
+                android:text="@string/widget_label_to_receive"
+                android:textColor="#86EFAC"
+                android:textSize="11sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace" />
+                android:maxLines="1"
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/widget_total_receive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:text="₹0"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace" />
+                android:maxLines="1"
+                android:ellipsize="end" />
         </LinearLayout>
 
         <View
             android:layout_width="1dp"
             android:layout_height="match_parent"
-            android:background="#333333"
-            android:layout_marginHorizontal="6dp" />
+            android:background="#2A2F35"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp" />
 
         <!-- To Pay -->
         <LinearLayout
@@ -95,21 +122,24 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="TO PAY"
-                android:textColor="#888888"
-                android:textSize="9sp"
+                android:text="@string/widget_label_to_pay"
+                android:textColor="#FCA5A5"
+                android:textSize="11sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace" />
+                android:maxLines="1"
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/widget_total_pay"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:text="₹0"
                 android:textColor="#FFFFFF"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace" />
+                android:maxLines="1"
+                android:ellipsize="end" />
         </LinearLayout>
     </LinearLayout>
 

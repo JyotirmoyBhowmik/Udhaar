@@ -1320,4 +1320,10 @@
     <string name="quick_payment_amount_label">প্ৰাপ্ত / প্ৰদত্ত পৰিমাণ</string>
     <string name="quick_payment_save_btn">পৰিশোধ সংৰক্ষণ কৰক</string>
     <string name="quick_payment_full_chip">সম্পূৰ্ণ বাকী</string>
+    <string name="widget_label_to_receive">পাবলগীয়া</string>
+    <string name="widget_label_to_pay">দিবলগীয়া</string>
+    <string name="widget_overdue_fmt">%1$d বাকী</string>
+    <string name="widget_all_clear">সকলো ঠিক আছে</string>
+    <string name="widget_add_udhaar_btn">+ যোগ</string>
+    <string name="cd_home_sync_status">একাউণ্ট আৰু ক্লাউড ছিংক স্থিতি</string>
 </resources>

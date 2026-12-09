@@ -24,7 +24,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,6 +163,7 @@ internal fun UdhaarScreenRouter(
 
     val reducedMotion = rememberReducedMotionEnabled()
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    var initialSettingsCategory by rememberSaveable { mutableStateOf("ALL") }
 
     val canNavigateBack = uiState.detailTransactionId != null ||
         uiState.activeScreen != ActiveScreen.DASHBOARD
@@ -174,7 +177,10 @@ internal fun UdhaarScreenRouter(
             when {
                 uiState.detailTransactionId != null -> viewModel.closeTransactionDetail()
                 uiState.activeScreen == ActiveScreen.ADD_EDIT -> viewModel.navigateBackToDashboard()
-                uiState.activeScreen == ActiveScreen.SETTINGS -> viewModel.closeSettingsModal()
+                uiState.activeScreen == ActiveScreen.SETTINGS -> {
+                    initialSettingsCategory = "ALL"
+                    viewModel.closeSettingsModal()
+                }
                 uiState.activeScreen == ActiveScreen.PARTY_DETAIL -> viewModel.closePartyLedgerScreen()
                 uiState.activeScreen == ActiveScreen.PEOPLE_DIRECTORY -> viewModel.switchMainTab(ActiveScreen.DASHBOARD)
             }
@@ -291,7 +297,14 @@ internal fun UdhaarScreenRouter(
                                     onShareMyPaymentDetailsClick = { viewModel.openShareMyPaymentDetailsModal(null) },
                                     onShareAppClick = viewModel::openShareAppModal,
                                     onLockAppClick = viewModel::lockApplicationNow,
-                                    onSettingsClick = viewModel::openSettingsModal,
+                                    onSettingsClick = {
+                                        initialSettingsCategory = "ALL"
+                                        viewModel.openSettingsModal()
+                                    },
+                                    onOpenAccountSyncSettings = {
+                                        initialSettingsCategory = "ACCOUNT"
+                                        viewModel.openSettingsModal()
+                                    },
                                     onPartySortOptionChange = viewModel::setPartySortOption,
                                     onOpenMergeDuplicates = viewModel::openMergeDuplicatesModal,
                                     onOpenContactPicker = requestContactsFlow,
@@ -624,7 +637,11 @@ internal fun UdhaarScreenRouter(
                                     onGenerateRecoveryKey = viewModel::generateAndSaveBackupRecoveryKey,
                                     onSaveRecoveryKey = viewModel::saveBackupRecoveryKey,
                                     onTestMyBackup = viewModel::testMyBackup,
-                                    onDismiss = viewModel::closeSettingsModal
+                                    initialCategory = initialSettingsCategory,
+                                    onDismiss = {
+                                        initialSettingsCategory = "ALL"
+                                        viewModel.closeSettingsModal()
+                                    }
                                 )
                             }
                         }

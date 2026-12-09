@@ -60,7 +60,10 @@ import com.jyotirmoyb.udhaar.data.TransactionHistoryProjection
 import com.jyotirmoyb.udhaar.data.TransactionSortOption
 import com.jyotirmoyb.udhaar.data.TransactionType
 import com.jyotirmoyb.udhaar.data.UdhaarTransaction
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jyotirmoyb.udhaar.data.UdhaarDatabase
 import com.jyotirmoyb.udhaar.data.VerificationStatus
+import com.jyotirmoyb.udhaar.security.EncryptedTokenStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import com.jyotirmoyb.udhaar.ui.ActiveScreen
@@ -121,7 +124,8 @@ fun DashboardScreen(
     onCreateGroupSplitTransactions: (List<UdhaarTransaction>) -> Unit = {},
     historyAndSearchPagingFlow: Flow<PagingData<TransactionHistoryProjection>>? = null,
     onQuickRecordPartialPayment: (CalculatedUdhaarSummary, Double, PaymentMode) -> Unit = { _, _, _ -> },
-    onShareVerificationLink: (CalculatedUdhaarSummary) -> Unit = {}
+    onShareVerificationLink: (CalculatedUdhaarSummary) -> Unit = {},
+    onOpenAccountSyncSettings: () -> Unit = onSettingsClick
 ) {
     val context = LocalContext.current
     var pendingExtensionSummary by remember { mutableStateOf<CalculatedUdhaarSummary?>(null) }
@@ -133,6 +137,42 @@ fun DashboardScreen(
     var isHistoryMode by rememberSaveable { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotionEnabled()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val pendingOutboxFlow = remember(context) {
+        runCatching { UdhaarDatabase.getInstance(context).syncOutboxDao().getPendingCountFlow() }
+            .getOrElse { flowOf(0) }
+    }
+    val pendingOutboxCount by pendingOutboxFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val syncBadgeState = remember(
+        context,
+        uiState.userSettings.cloudUserId,
+        uiState.userSettings.cloudBackupState,
+        uiState.userSettings.cloudLastBackupTimeMillis,
+        pendingOutboxCount
+    ) {
+        runCatching {
+            val store = EncryptedTokenStore(context)
+            val signedIn = store.isSignedIn() || uiState.userSettings.cloudUserId.isNotBlank()
+            val emailVerified = store.isEmailVerifiedClaim()
+            val syncEnabled = store.isCloudSyncEnabled()
+            val hasErr = !store.getLastSyncErrorMessage().isNullOrBlank()
+            HomeSyncBadgeState(
+                isSignedIn = signedIn,
+                isEmailVerified = emailVerified,
+                isCloudSyncEnabled = syncEnabled,
+                waitingCount = pendingOutboxCount,
+                hasError = hasErr
+            )
+        }.getOrElse {
+            HomeSyncBadgeState(
+                isSignedIn = uiState.userSettings.cloudUserId.isNotBlank(),
+                isEmailVerified = uiState.userSettings.cloudUserId.isNotBlank(),
+                isCloudSyncEnabled = false,
+                waitingCount = pendingOutboxCount,
+                hasError = false
+            )
+        }
+    }
 
     val undoActionLabel = stringResource(R.string.snackbar_action_undo)
     LaunchedEffect(uiState.undoSnackbarMessage, undoActionLabel) {
@@ -298,7 +338,9 @@ fun DashboardScreen(
                     isHistoryMode = true
                     onSwitchTab(ActiveScreen.DASHBOARD)
                     onSelectFilter(LedgerFilter.SETTLED)
-                }
+                },
+                syncBadgeState = syncBadgeState,
+                onSyncPillClick = onOpenAccountSyncSettings
             )
         },
         floatingActionButton = {

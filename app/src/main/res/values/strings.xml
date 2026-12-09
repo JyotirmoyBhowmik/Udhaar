@@ -1322,5 +1322,11 @@
     <string name="quick_payment_amount_label">Amount received / paid</string>
     <string name="quick_payment_save_btn">Save Payment</string>
     <string name="quick_payment_full_chip">Full balance</string>
+    <string name="widget_label_to_receive">To receive</string>
+    <string name="widget_label_to_pay">To pay</string>
+    <string name="widget_overdue_fmt">%1$d overdue</string>
+    <string name="widget_all_clear">All clear</string>
+    <string name="widget_add_udhaar_btn">+ Add</string>
+    <string name="cd_home_sync_status">Account and cloud sync status</string>
 </resources>
 
