@@ -31,16 +31,22 @@ class SyncWorker @AssistedInject constructor(
     constructor(appContext: Context, workerParams: WorkerParameters) : this(
         appContext,
         workerParams,
-        SyncRepository(
-            dao = UdhaarDatabase.getInstance(appContext).udhaarDao(),
-            outboxDao = UdhaarDatabase.getInstance(appContext).syncOutboxDao(),
-            transport = if (com.jyotirmoyb.udhaar.BuildConfig.UDHAAR_TIER.equals("blaze", ignoreCase = true)) {
-                HttpSyncCloudTransport(ApiClient("https://app.udhaar.jyotirmoyb.com", EncryptedTokenStore(appContext)))
-            } else {
-                FirestoreSyncTransport(com.jyotirmoyb.udhaar.di.FirebaseModule.getFirestore(appContext))
-            },
-            tokenStore = EncryptedTokenStore(appContext)
-        ),
+        run {
+            val store = EncryptedTokenStore(appContext)
+            SyncRepository(
+                dao = UdhaarDatabase.getInstance(appContext).udhaarDao(),
+                outboxDao = UdhaarDatabase.getInstance(appContext).syncOutboxDao(),
+                transport = if (com.jyotirmoyb.udhaar.BuildConfig.UDHAAR_TIER.equals("blaze", ignoreCase = true)) {
+                    HttpSyncCloudTransport(ApiClient("https://app.udhaar.jyotirmoyb.com", store))
+                } else {
+                    FirestoreSyncTransport(
+                        firestoreOverride = com.jyotirmoyb.udhaar.di.FirebaseModule.getFirestore(appContext),
+                        tokenStore = store
+                    )
+                },
+                tokenStore = store
+            )
+        },
         EncryptedTokenStore(appContext)
     )
 
@@ -54,23 +60,12 @@ class SyncWorker @AssistedInject constructor(
             return Result.success()
         }
 
-        // Spark Mode gate: Cloud sync stays off until email is verified
-        val firebaseUser = try {
-            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
-        } catch (_: Exception) {
-            null
-        }
-        if (firebaseUser != null && !firebaseUser.isEmailVerified) {
-            SafeLogger.i("SyncWorker", "Email not verified; skipping background cloud sync.")
-            return Result.success()
-        }
-
         SafeLogger.i("SyncWorker", "Starting background sync work for user: ${store.getUserId()}")
         return try {
+            runCatching { SyncTriggerManager.syncUserProfileBlocking(appContext) }
             val success = syncRepository.sync()
-            store.setLastSyncTimestamp(System.currentTimeMillis())
-            SafeLogger.i("SyncWorker", "Sync work finished successfully: $success")
-            Result.success()
+            SafeLogger.i("SyncWorker", "Sync work finished (success=$success)")
+            if (success) Result.success() else Result.retry()
         } catch (t: Throwable) {
             SafeLogger.e("SyncWorker", "Sync worker encountered an error, scheduling retry", t)
             Result.retry()

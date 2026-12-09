@@ -615,12 +615,18 @@ fun SettingsScreen(
                     }
                 }
 
-                // 6. ACCOUNT AND WEB ACCESS
+                // 6. ACCOUNT & CLOUD SYNC (Unified)
                 if (selectedCategory == "ALL" || selectedCategory == "ACCOUNT" || selectedCategory == "BACKUP") {
                     item(key = "section_account_and_web_access") {
                         val dao = remember { UdhaarDatabase.getInstance(context).udhaarDao() }
                         AccountAndWebAccessSection(
                             dao = dao,
+                            cloudVerificationConsent = cloudVerificationConsent,
+                            onCloudVerificationConsentChange = { granted ->
+                                cloudVerificationConsent = granted
+                                persistImmediately()
+                            },
+                            onOpenReceivedVerificationLink = onOpenReceivedVerificationLink,
                             onDeleteMyCloudDataCallback = onDeleteMyCloudData
                         )
                     }

@@ -12,6 +12,7 @@ import com.jyotirmoyb.udhaar.data.PartialPayment
 import com.jyotirmoyb.udhaar.data.PartyEntity
 import com.jyotirmoyb.udhaar.data.PartySearchProjection
 import com.jyotirmoyb.udhaar.data.ReminderEvent
+import com.jyotirmoyb.udhaar.data.SyncOutboxEntity
 import com.jyotirmoyb.udhaar.data.TransactionHistoryProjection
 import com.jyotirmoyb.udhaar.data.UdhaarDao
 import com.jyotirmoyb.udhaar.data.UdhaarTransaction
@@ -32,6 +33,7 @@ class FakeUdhaarDao : UdhaarDao {
     private val reminderIdGen = AtomicLong(1L)
     private val planIdGen = AtomicLong(1L)
     private val installmentIdGen = AtomicLong(1L)
+    private val outboxIdGen = AtomicLong(1L)
 
     private val partiesFlow = MutableStateFlow<List<PartyEntity>>(emptyList())
     private val txFlow = MutableStateFlow<List<UdhaarTransaction>>(emptyList())
@@ -44,6 +46,7 @@ class FakeUdhaarDao : UdhaarDao {
     private val plansFlow = MutableStateFlow<List<InstallmentPlan>>(emptyList())
     private val installmentsFlow = MutableStateFlow<List<Installment>>(emptyList())
     private val userChatSafetyFlow = MutableStateFlow<List<UserChatSafetyEntity>>(emptyList())
+    private val outboxFlow = MutableStateFlow<List<SyncOutboxEntity>>(emptyList())
 
     // --- Parties ---
     override fun getAllParties(): Flow<List<PartyEntity>> = partiesFlow.asStateFlow()
@@ -666,5 +669,50 @@ class FakeUdhaarDao : UdhaarDao {
 
     override suspend fun deleteAllUserChatSafety() {
         userChatSafetyFlow.value = emptyList()
+    }
+
+    override suspend fun getInstallmentPlanBySyncId(syncId: String): InstallmentPlan? =
+        plansFlow.value.firstOrNull { it.syncId == syncId }
+
+    // --- Sync Outbox ---
+    override suspend fun insertSyncOutbox(entry: SyncOutboxEntity): Long {
+        val current = outboxFlow.value.toMutableList()
+        val existingIdx = current.indexOfFirst { it.entity == entry.entity && it.syncId == entry.syncId }
+        val assignedId = if (entry.id > 0L) {
+            entry.id
+        } else if (existingIdx >= 0) {
+            current[existingIdx].id
+        } else {
+            outboxIdGen.getAndIncrement()
+        }
+        val item = entry.copy(id = assignedId)
+        current.removeAll { it.id == assignedId || (it.entity == entry.entity && it.syncId == entry.syncId) }
+        current.add(item)
+        outboxFlow.value = current
+        return assignedId
+    }
+
+    override suspend fun insertSyncOutboxAll(entries: List<SyncOutboxEntity>): List<Long> =
+        entries.map { insertSyncOutbox(it) }
+
+    override suspend fun updateSyncOutbox(entry: SyncOutboxEntity) {
+        val current = outboxFlow.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == entry.id }
+        if (idx >= 0) {
+            current[idx] = entry
+        } else {
+            current.add(entry)
+        }
+        outboxFlow.value = current
+    }
+
+    override suspend fun getAllSyncOutboxSnapshot(): List<SyncOutboxEntity> =
+        outboxFlow.value.sortedWith(compareBy<SyncOutboxEntity> { it.createdAtMs }.thenBy { it.id })
+
+    override suspend fun getSyncOutboxByEntityAndSyncId(entity: String, syncId: String): SyncOutboxEntity? =
+        outboxFlow.value.firstOrNull { it.entity == entity && it.syncId == syncId }
+
+    override suspend fun deletePendingOutboxForEntity(entity: String, syncId: String) {
+        outboxFlow.value = outboxFlow.value.filterNot { it.entity == entity && it.syncId == syncId }
     }
 }

@@ -55,7 +55,11 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
             null
         } ?: return Result.success()
 
-        if (!currentUser.isEmailVerified && !currentUser.isAnonymous) {
+        if (currentUser.isAnonymous) {
+            return Result.success()
+        }
+        val isGoogleProvider = currentUser.providerData.any { it.providerId.equals("google.com", ignoreCase = true) }
+        if (!currentUser.isEmailVerified && !isGoogleProvider) {
             return Result.success()
         }
 
@@ -187,7 +191,7 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
 
             val resolvedGuestUid = action.guestUid.trim().takeIf { it.isNotBlank() && it != ownerUid }
             val updatedTx = applyGuestActionToTransaction(matchedTx, action, resolvedGuestUid)
-            dao.updateTransaction(updatedTx)
+            SyncEnqueuer(dao).updateRecordAtomic(updatedTx)
 
             if (resolvedGuestUid != null) {
                 linkPartyCounterpartyUid(dao, matchedTx, resolvedGuestUid)
@@ -285,12 +289,22 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
         private suspend fun linkPartyCounterpartyUid(
             dao: com.jyotirmoyb.udhaar.data.UdhaarDao,
             matchedTx: com.jyotirmoyb.udhaar.data.UdhaarTransaction,
-            otherUid: String
+            otherUid: String,
+            otherPhone: String = ""
         ) {
             val party = matchedTx.partyId?.takeIf { it > 0L }?.let { dao.getPartyById(it) }
                 ?: dao.getPartyByName(matchedTx.partyName.trim())
-            if (party != null && party.linkedUserId.isBlank()) {
-                dao.updateParty(party.copy(linkedUserId = otherUid))
+            if (party != null) {
+                val needsUid = party.linkedUserId.isBlank() && otherUid.isNotBlank()
+                val needsPhone = party.phoneNumber.isBlank() && otherPhone.isNotBlank()
+                if (needsUid || needsPhone) {
+                    SyncEnqueuer(dao).savePartyAtomic(
+                        party.copy(
+                            linkedUserId = party.linkedUserId.ifBlank { otherUid },
+                            phoneNumber = party.phoneNumber.ifBlank { otherPhone.trim() }
+                        )
+                    )
+                }
             }
         }
 
@@ -359,18 +373,32 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
                 ?: return false
 
             val otherUid = extractOtherParticipantUid(doc, ownerUid)
-            val (updatedTx, upgradedToConfirmed) = mergeSharedRecordIntoTransaction(matchedTx, doc, otherUid)
+            val otherPhone = extractCounterpartyPhone(matchedTx, doc)
+            val (updatedTx, upgradedToConfirmed) = mergeSharedRecordIntoTransaction(matchedTx, doc, otherUid, otherPhone)
             val changed = updatedTx != matchedTx
             if (changed) {
-                dao.updateTransaction(updatedTx)
+                SyncEnqueuer(dao).updateRecordAtomic(updatedTx)
             }
-            if (otherUid.isNotBlank()) {
-                linkPartyCounterpartyUid(dao, matchedTx, otherUid)
+            if (otherUid.isNotBlank() || otherPhone.isNotBlank()) {
+                linkPartyCounterpartyUid(dao, matchedTx, otherUid, otherPhone)
             }
             if (upgradedToConfirmed) {
                 appendConfirmedAuditIfMissing(dao, matchedTx, otherUid, viaGoogle = false)
             }
             return changed
+        }
+
+        private fun extractCounterpartyPhone(
+            matchedTx: com.jyotirmoyb.udhaar.data.UdhaarTransaction,
+            doc: DocumentSnapshot
+        ): String {
+            val lenderPhone = doc.getString("lenderPhone").orEmpty().trim()
+            val borrowerPhone = doc.getString("borrowerPhone").orEmpty().trim()
+            return if (matchedTx.transactionType == com.jyotirmoyb.udhaar.data.TransactionType.GIVEN) {
+                borrowerPhone
+            } else {
+                lenderPhone
+            }
         }
 
         private fun extractOtherParticipantUid(doc: DocumentSnapshot, ownerUid: String): String {
@@ -389,7 +417,8 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
         private fun mergeSharedRecordIntoTransaction(
             matchedTx: com.jyotirmoyb.udhaar.data.UdhaarTransaction,
             doc: DocumentSnapshot,
-            otherUid: String
+            otherUid: String,
+            otherPhone: String = ""
         ): Pair<com.jyotirmoyb.udhaar.data.UdhaarTransaction, Boolean> {
             val remoteStatus = runCatching {
                 VerificationStatus.valueOf(doc.getString("verificationStatus").orEmpty().trim())
@@ -405,6 +434,7 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
                 else -> matchedTx.disputeReason
             }
             val updated = matchedTx.copy(
+                phoneNumber = matchedTx.phoneNumber.ifBlank { otherPhone },
                 counterpartyUserId = otherUid.ifBlank { matchedTx.counterpartyUserId },
                 verificationStatus = nextStatus,
                 verifiedAtMillis = doc.getLong("verifiedAtMillis")?.takeIf { it > 0L } ?: matchedTx.verifiedAtMillis,
@@ -435,60 +465,136 @@ open class GuestActionPollingWorker @JvmOverloads constructor(
                 try {
                     val payload = JSONObject(entry.payloadJson)
                     val linkId = payload.getString("linkId")
-                    val actionId = payload.getString("actionId")
-                    val paidPaise = payload.getLong("paidPaise")
-                    val payableAmountPaise = payload.getLong("payableAmountPaise")
+                    val actionId = payload.optString("actionId", "").ifBlank {
+                        when (entry.op) {
+                            "ACCEPT_CONFIRM" -> "CONFIRM"
+                            "ACCEPT_DATE", "DECLINE_DATE" -> "PROPOSE_DATE"
+                            "REJECT_DISPUTE" -> "DISPUTE"
+                            else -> "CLAIM_PAYMENT"
+                        }
+                    }
+                    val now = System.currentTimeMillis()
+                    val linkRef = firestore.collection("guestLinks").document(linkId)
+                    val actionRef = linkRef.collection("actions").document(actionId)
 
-                    // Update action status=ACCEPTED
-                    runCatching {
-                        withTimeoutOrNull(5000L) {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .update(
-                                    mapOf(
-                                        "status" to "ACCEPTED",
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
+                    suspend fun updateDocAllowingNotFound(
+                        docRef: com.google.firebase.firestore.DocumentReference,
+                        updates: Map<String, Any>
+                    ) {
+                        val completed = withTimeoutOrNull(5000L) {
+                            try {
+                                docRef.update(updates).await()
+                            } catch (e: FirebaseFirestoreException) {
+                                if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+                            }
+                            true
+                        }
+                        if (completed != true) {
+                            throw IllegalStateException("Firestore timeout during ${entry.op}")
                         }
                     }
 
-                    // Update link balances
-                    withTimeoutOrNull(5000L) {
-                        firestore.collection("guestLinks").document(linkId)
-                            .update(
+                    suspend fun cleanupActionDocs(deleteProof: Boolean) {
+                        if (deleteProof) {
+                            runCatching {
+                                withTimeoutOrNull(5000L) {
+                                    actionRef.collection("proof").document("image").delete().await()
+                                }
+                            }
+                        }
+                        runCatching {
+                            withTimeoutOrNull(5000L) {
+                                actionRef.delete().await()
+                            }
+                        }
+                    }
+
+                    when (entry.op) {
+                        "ACCEPT_CONFIRM" -> {
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf("status" to "ACCEPTED", "reviewedAtMs" to now)
+                            )
+                            cleanupActionDocs(deleteProof = false)
+                        }
+                        "REJECT_PAYMENT" -> {
+                            val reason = payload.optString("reason", "Not received").ifBlank { "Not received" }
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf(
+                                    "status" to "REJECTED",
+                                    "rejectReason" to reason,
+                                    "reviewedAtMs" to now
+                                )
+                            )
+                            cleanupActionDocs(deleteProof = true)
+                        }
+                        "ACCEPT_DATE" -> {
+                            val dueDateMs = payload.getLong("dueDateMs")
+                            updateDocAllowingNotFound(
+                                linkRef,
+                                mapOf("dueDateMs" to dueDateMs, "updatedAtMs" to now)
+                            )
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf("status" to "ACCEPTED", "reviewedAtMs" to now)
+                            )
+                            cleanupActionDocs(deleteProof = false)
+                        }
+                        "DECLINE_DATE" -> {
+                            val reason = payload.optString("reason", "Declined").ifBlank { "Declined" }
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf(
+                                    "status" to "REJECTED",
+                                    "rejectReason" to reason,
+                                    "reviewedAtMs" to now
+                                )
+                            )
+                            cleanupActionDocs(deleteProof = false)
+                        }
+                        "REJECT_DISPUTE" -> {
+                            val reason = payload.optString("reason", "Dispute rejected").ifBlank { "Dispute rejected" }
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf(
+                                    "status" to "REJECTED",
+                                    "rejectReason" to reason,
+                                    "reviewedAtMs" to now
+                                )
+                            )
+                            cleanupActionDocs(deleteProof = false)
+                        }
+                        else -> {
+                            // Default / ACCEPT_PAYMENT
+                            val paidPaise = payload.getLong("paidPaise")
+                            val payableAmountPaise = payload.getLong("payableAmountPaise")
+                            updateDocAllowingNotFound(
+                                actionRef,
+                                mapOf("status" to "ACCEPTED", "reviewedAtMs" to now)
+                            )
+                            updateDocAllowingNotFound(
+                                linkRef,
                                 mapOf(
                                     "paidPaise" to paidPaise,
                                     "payableAmountPaise" to payableAmountPaise,
-                                    "updatedAtMs" to System.currentTimeMillis()
+                                    "updatedAtMs" to now
                                 )
-                            ).await()
-                    }
-
-                    // Cleanup: delete action doc and proof doc to free quota
-                    runCatching {
-                        withTimeoutOrNull(5000L) {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .collection("proof").document("image")
-                                .delete().await()
-                        }
-                    }
-                    runCatching {
-                        withTimeoutOrNull(5000L) {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .delete().await()
+                            )
+                            cleanupActionDocs(deleteProof = true)
                         }
                     }
 
                     outboxDao.deleteById(entry.id)
                 } catch (e: Exception) {
+                    val backoffMs = (15L * 60_000L).coerceAtMost(
+                        (1L shl entry.attempts.coerceAtMost(4)) * 60_000L
+                    )
                     outboxDao.update(
                         entry.copy(
                             attempts = entry.attempts + 1,
                             status = "FAILED",
-                            nextRetryAtMs = System.currentTimeMillis() + 15 * 60 * 1000L
+                            nextRetryAtMs = System.currentTimeMillis() + backoffMs
                         )
                     )
                 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
 import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +50,7 @@ import com.jyotirmoyb.udhaar.ui.theme.SecondaryInkGrey
 import com.jyotirmoyb.udhaar.ui.theme.SubtleSurfaceGrey
 import com.jyotirmoyb.udhaar.util.InterestCalculator
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PartyDirectoryCard(
     khata: PartyKhataSummary,
@@ -56,7 +60,10 @@ internal fun PartyDirectoryCard(
     onClick: () -> Unit,
     onChatClick: () -> Unit = {},
     onAddLoanClick: () -> Unit,
-    onToggleFavorite: () -> Unit = {}
+    onToggleFavorite: () -> Unit = {},
+    onQuickPayClick: (() -> Unit)? = null,
+    onRemindClick: (() -> Unit)? = null,
+    onVerifyLinkClick: (() -> Unit)? = null
 ) {
     val party = khata.party
     val inrEnabled = CurrencyType.INR in enabledCurrencies
@@ -292,6 +299,91 @@ internal fun PartyDirectoryCard(
                         maxLines = 1,
                         softWrap = false
                     )
+                }
+            }
+        }
+
+        val hasActiveUnsettled = khata.transactions.any { !it.transaction.isSettled }
+        if (hasActiveUnsettled && (onQuickPayClick != null || onRemindClick != null || onVerifyLinkClick != null)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (onQuickPayClick != null) {
+                    OutlinedButton(
+                        onClick = onQuickPayClick,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .pressScaleFeedback()
+                            .testTag("party_quick_pay_${party.name}"),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, BorderGrey),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PureBlack)
+                    ) {
+                        Icon(
+                            imageVector = UdhaarIcons.Payments,
+                            contentDescription = stringResource(R.string.quick_action_record_payment),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.quick_action_record_payment),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (onRemindClick != null) {
+                    OutlinedButton(
+                        onClick = onRemindClick,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .pressScaleFeedback()
+                            .testTag("party_quick_remind_${party.name}"),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, BorderGrey),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PureBlack)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = stringResource(R.string.quick_action_remind),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.quick_action_remind),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (onVerifyLinkClick != null) {
+                    OutlinedButton(
+                        onClick = onVerifyLinkClick,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .pressScaleFeedback()
+                            .testTag("party_quick_verify_${party.name}"),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, BorderGrey),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PureBlack)
+                    ) {
+                        Icon(
+                            imageVector = UdhaarIcons.Verified,
+                            contentDescription = stringResource(R.string.quick_action_verify_link),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.quick_action_verify_link),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

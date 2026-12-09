@@ -39,6 +39,8 @@ data class CloudSharedRecord(
     val participantUids: List<String> = emptyList(),
     val lenderName: String = "",
     val borrowerName: String = "",
+    val lenderPhone: String = "",
+    val borrowerPhone: String = "",
     val creatorRole: String = "GIVEN",
     val currency: String = "INR",
     val principalAmount: Double = 0.0,
@@ -201,36 +203,69 @@ open class VerificationCloudRepository(
         throw exception
     }
 
+    private fun clampBytes(value: String, maxBytes: Int): String =
+        com.jyotirmoyb.udhaar.sync.FirestoreSyncTransport.clampUtf8Bytes(value, maxBytes)
+
+    private fun normalizePaymentMode(raw: String): String = when (raw.trim().uppercase()) {
+        "CASH", "ONLINE", "UPI", "PARTY_ACCOUNT", "BANK_TRANSFER", "CHEQUE", "OTHER" -> raw.trim().uppercase()
+        else -> "OTHER"
+    }
+
+    private fun normalizeInterestType(raw: String): String = when (raw.trim().uppercase()) {
+        "NONE", "SIMPLE", "COMPOUND" -> raw.trim().uppercase()
+        else -> "SIMPLE"
+    }
+
+    private fun normalizeInterestRatePeriod(raw: String): String = when (raw.trim().uppercase()) {
+        "PER_MONTH", "PER_ANNUM", "PER_YEAR" -> raw.trim().uppercase()
+        else -> "PER_ANNUM"
+    }
+
+    private fun normalizeCompoundFrequency(raw: String): String = when (raw.trim().uppercase()) {
+        "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY" -> raw.trim().uppercase()
+        else -> "YEARLY"
+    }
+
+    private fun normalizeCurrency(raw: String): String =
+        if (raw.trim().equals("NPR", ignoreCase = true)) "NPR" else "INR"
+
     suspend fun upsertUserProfile(profile: CloudUserProfile) {
         val path = "user_profiles/${profile.userId}"
+        val cleanName = profile.displayName.trim().take(100)
+        val cleanPhone = profile.phoneNumber.trim().take(32)
+        val cleanUpi = profile.upiId.trim().take(100)
+        val cleanPhoto = profile.photoUri.trim().take(512)
+        val cleanFcm = profile.fcmToken.trim().take(512)
         try {
             val docRef = db.collection("user_profiles").document(profile.userId)
             val existing = docRef.get().await()
             if (!existing.exists()) {
                 val data = mutableMapOf<String, Any>(
-                    "userId" to profile.userId,
-                    "displayName" to profile.displayName,
-                    "phoneNumber" to profile.phoneNumber,
-                    "upiId" to profile.upiId,
-                    "photoUri" to profile.photoUri,
-                    "fcmToken" to profile.fcmToken,
+                    "userId" to profile.userId.take(128),
+                    "displayName" to cleanName,
+                    "phoneNumber" to cleanPhone,
+                    "upiId" to cleanUpi,
+                    "photoUri" to cleanPhoto,
+                    "fcmToken" to cleanFcm,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(data).await()
             } else {
                 val updates = mutableMapOf<String, Any>(
-                    "displayName" to profile.displayName,
-                    "phoneNumber" to profile.phoneNumber,
-                    "upiId" to profile.upiId,
-                    "photoUri" to profile.photoUri,
+                    "displayName" to cleanName,
+                    "phoneNumber" to cleanPhone,
+                    "upiId" to cleanUpi,
+                    "photoUri" to cleanPhoto,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (profile.fcmToken.isNotBlank()) {
-                    updates["fcmToken"] = profile.fcmToken
+                if (cleanFcm.isNotBlank()) {
+                    updates["fcmToken"] = cleanFcm
                 }
                 docRef.update(updates).await()
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
         }
@@ -239,30 +274,33 @@ open class VerificationCloudRepository(
     suspend fun updateUserFcmToken(userId: String, fcmToken: String) {
         if (userId.isBlank() || fcmToken.isBlank()) return
         val path = "user_profiles/$userId"
+        val cleanToken = fcmToken.trim().take(512)
         try {
             val docRef = db.collection("user_profiles").document(userId)
             val existing = docRef.get().await()
             if (existing.exists()) {
                 docRef.update(
                     mapOf(
-                        "fcmToken" to fcmToken.trim(),
+                        "fcmToken" to cleanToken,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             } else {
                 docRef.set(
                     mapOf(
-                        "userId" to userId,
+                        "userId" to userId.take(128),
                         "displayName" to "Udhaar User",
                         "phoneNumber" to "",
                         "upiId" to "",
                         "photoUri" to "",
-                        "fcmToken" to fcmToken.trim(),
+                        "fcmToken" to cleanToken,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
         }
@@ -320,16 +358,18 @@ open class VerificationCloudRepository(
                 "participantUids" to record.participantUids.filter { it.isNotBlank() }.distinct().ifEmpty { listOf(record.creatorUid) },
                 "lenderName" to record.lenderName.ifBlank { "Lender" }.take(100),
                 "borrowerName" to record.borrowerName.ifBlank { "Borrower" }.take(100),
-                "creatorRole" to record.creatorRole,
-                "currency" to record.currency,
+                "lenderPhone" to clampBytes(record.lenderPhone.trim(), 32),
+                "borrowerPhone" to clampBytes(record.borrowerPhone.trim(), 32),
+                "creatorRole" to if (record.creatorRole.equals("TAKEN", ignoreCase = true)) "TAKEN" else "GIVEN",
+                "currency" to normalizeCurrency(record.currency),
                 "principalAmount" to record.principalAmount.coerceAtLeast(0.01),
                 "amountPaid" to record.amountPaid.coerceAtLeast(0.0),
-                "paymentMode" to record.paymentMode,
+                "paymentMode" to normalizePaymentMode(record.paymentMode),
                 "isInterestEnabled" to record.isInterestEnabled,
-                "interestType" to record.interestType,
+                "interestType" to normalizeInterestType(record.interestType),
                 "interestRate" to record.interestRate.coerceAtLeast(0.0),
-                "interestRatePeriod" to record.interestRatePeriod,
-                "compoundFrequency" to record.compoundFrequency,
+                "interestRatePeriod" to normalizeInterestRatePeriod(record.interestRatePeriod),
+                "compoundFrequency" to normalizeCompoundFrequency(record.compoundFrequency),
                 "startDateMillis" to record.startDateMillis.coerceAtLeast(0L),
                 "expiryDateMillis" to record.expiryDateMillis.coerceAtLeast(-1L),
                 "contentHash" to record.contentHash.take(128),
@@ -343,6 +383,8 @@ open class VerificationCloudRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(data).await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
         }
@@ -354,23 +396,27 @@ open class VerificationCloudRepository(
         normalizedStatus: String
     ): Map<String, Any> {
         val existingStatus = existing.getString("verificationStatus").orEmpty()
+        // Rules require EDITED_AFTER_CONFIRM whenever terms are updated on an already CONFIRMED record,
+        // and forbid creator from setting verificationStatus == CONFIRMED.
         val safeStatus = when {
-            existingStatus == "CONFIRMED" && normalizedStatus == "CONFIRMED" -> "EDITED_AFTER_CONFIRM"
+            existingStatus == "CONFIRMED" -> "EDITED_AFTER_CONFIRM"
             normalizedStatus == "CONFIRMED" -> "PENDING"
             else -> normalizedStatus
         }
         return mapOf(
             "lenderName" to record.lenderName.ifBlank { "Lender" }.take(100),
             "borrowerName" to record.borrowerName.ifBlank { "Borrower" }.take(100),
-            "currency" to record.currency,
+            "lenderPhone" to clampBytes(record.lenderPhone.trim(), 32),
+            "borrowerPhone" to clampBytes(record.borrowerPhone.trim(), 32),
+            "currency" to normalizeCurrency(record.currency),
             "principalAmount" to record.principalAmount.coerceAtLeast(0.01),
             "amountPaid" to record.amountPaid.coerceAtLeast(0.0),
-            "paymentMode" to record.paymentMode,
+            "paymentMode" to normalizePaymentMode(record.paymentMode),
             "isInterestEnabled" to record.isInterestEnabled,
-            "interestType" to record.interestType,
+            "interestType" to normalizeInterestType(record.interestType),
             "interestRate" to record.interestRate.coerceAtLeast(0.0),
-            "interestRatePeriod" to record.interestRatePeriod,
-            "compoundFrequency" to record.compoundFrequency,
+            "interestRatePeriod" to normalizeInterestRatePeriod(record.interestRatePeriod),
+            "compoundFrequency" to normalizeCompoundFrequency(record.compoundFrequency),
             "startDateMillis" to record.startDateMillis.coerceAtLeast(0L),
             "expiryDateMillis" to record.expiryDateMillis.coerceAtLeast(-1L),
             "contentHash" to record.contentHash.take(128),
@@ -396,12 +442,18 @@ open class VerificationCloudRepository(
             if (existing == null || !existing.exists()) {
                 createSharedRecord(record)
             } else {
-                val updates = mapOf(
+                val updates = mutableMapOf<String, Any>(
                     "amountPaid" to record.amountPaid.coerceAtLeast(0.0),
                     "isSettled" to record.isSettled,
                     "encryptedNotes" to record.encryptedNotes.take(2000),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (record.lenderPhone.isNotBlank()) {
+                    updates["lenderPhone"] = record.lenderPhone.trim().take(32)
+                }
+                if (record.borrowerPhone.isNotBlank()) {
+                    updates["borrowerPhone"] = record.borrowerPhone.trim().take(32)
+                }
                 docRef.update(updates).await()
             }
         } catch (e: Exception) {
@@ -512,18 +564,18 @@ open class VerificationCloudRepository(
         val path = "shared_records/${payment.remoteId}/partial_payments/${payment.paymentId}"
         try {
             val data = mapOf(
-                "paymentId" to payment.paymentId,
-                "remoteId" to payment.remoteId,
-                "recordedByUid" to payment.recordedByUid,
-                "recordedByName" to payment.recordedByName,
-                "participantUids" to payment.participantUids.ifEmpty { listOf(payment.recordedByUid) },
-                "amount" to payment.amount,
-                "paymentMode" to payment.paymentMode,
-                "paidAtMillis" to payment.paidAtMillis,
-                "encryptedNote" to payment.encryptedNote,
+                "paymentId" to payment.paymentId.take(128),
+                "remoteId" to payment.remoteId.take(128),
+                "recordedByUid" to payment.recordedByUid.take(128),
+                "recordedByName" to payment.recordedByName.ifBlank { "Party" }.take(100),
+                "participantUids" to payment.participantUids.filter { it.isNotBlank() }.distinct().take(2).ifEmpty { listOf(payment.recordedByUid) },
+                "amount" to payment.amount.coerceAtLeast(0.01),
+                "paymentMode" to normalizePaymentMode(payment.paymentMode),
+                "paidAtMillis" to payment.paidAtMillis.coerceAtLeast(1L),
+                "encryptedNote" to payment.encryptedNote.take(1024),
                 "isAcknowledged" to payment.isAcknowledged,
-                "acknowledgedByUid" to payment.acknowledgedByUid,
-                "acknowledgedAtMillis" to payment.acknowledgedAtMillis,
+                "acknowledgedByUid" to payment.acknowledgedByUid.take(128),
+                "acknowledgedAtMillis" to payment.acknowledgedAtMillis.coerceAtLeast(-1L),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -533,6 +585,8 @@ open class VerificationCloudRepository(
                 .document(payment.paymentId)
                 .set(data)
                 .await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
         }
@@ -600,16 +654,16 @@ open class VerificationCloudRepository(
         val path = "shared_records/${event.remoteId}/audit_trail/${event.eventId}"
         try {
             val data = mapOf(
-                "eventId" to event.eventId,
-                "remoteId" to event.remoteId,
+                "eventId" to event.eventId.take(128),
+                "remoteId" to event.remoteId.take(128),
                 "eventType" to event.eventType,
-                "actorUid" to event.actorUid,
-                "actorName" to event.actorName,
-                "participantUids" to event.participantUids.ifEmpty { listOf(event.actorUid) },
-                "summaryText" to event.summaryText,
-                "contentHashSnapshot" to event.contentHashSnapshot,
+                "actorUid" to event.actorUid.take(128),
+                "actorName" to event.actorName.take(100),
+                "participantUids" to event.participantUids.filter { it.isNotBlank() }.distinct().take(2).ifEmpty { listOf(event.actorUid) },
+                "summaryText" to event.summaryText.take(500),
+                "contentHashSnapshot" to event.contentHashSnapshot.take(128),
                 "acknowledged" to event.acknowledged,
-                "eventTimeMillis" to event.eventTimeMillis,
+                "eventTimeMillis" to event.eventTimeMillis.coerceAtLeast(1L),
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.collection("shared_records")
@@ -618,6 +672,8 @@ open class VerificationCloudRepository(
                 .document(event.eventId)
                 .set(data)
                 .await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
         }
@@ -814,15 +870,19 @@ open class VerificationCloudRepository(
     ) {
         val path = "chat_threads/$threadId"
         try {
+            val cleanMuted = mutedByUids.filter { it.isNotBlank() }.distinct().take(2)
+            val cleanBlocked = blockedByUids.filter { it.isNotBlank() }.distinct().take(2)
             val updates = mapOf(
-                "mutedByUids" to mutedByUids,
-                "blockedByUid" to blockedByUids.firstOrNull().orEmpty(),
-                "blockedByUids" to blockedByUids,
-                "reportedByUid" to reportedByUids.firstOrNull().orEmpty(),
-                "reportReason" to reportReason,
+                "mutedByUids" to cleanMuted,
+                "blockedByUid" to cleanBlocked.firstOrNull().orEmpty().take(128),
+                "blockedByUids" to cleanBlocked,
+                "reportedByUid" to reportedByUids.firstOrNull().orEmpty().take(128),
+                "reportReason" to clampBytes(reportReason, 300),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("chat_threads").document(threadId).update(updates).await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
         }
@@ -840,11 +900,11 @@ open class VerificationCloudRepository(
         val path = "users/$ownerUid/blocked_users/$targetUid"
         try {
             val data = mapOf(
-                "targetUid" to targetUid,
+                "targetUid" to targetUid.take(128),
                 "isMuted" to isMuted,
                 "isBlocked" to isBlocked,
                 "isReported" to isReported,
-                "reportReason" to reportReason.take(250),
+                "reportReason" to clampBytes(reportReason, 250),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("users")
@@ -853,6 +913,8 @@ open class VerificationCloudRepository(
                 .document(targetUid)
                 .set(data)
                 .await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
         }
@@ -871,6 +933,8 @@ open class VerificationCloudRepository(
                 .document(targetUid)
                 .delete()
                 .await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
         }
@@ -883,12 +947,12 @@ open class VerificationCloudRepository(
                 "messageId" to message.messageId.take(128),
                 "threadId" to message.threadId.take(128),
                 "senderUid" to message.senderUid.take(128),
-                "senderName" to message.senderName.ifBlank { "Party" }.take(100),
-                "participantUids" to message.participantUids.filter { it.isNotBlank() }.distinct().ifEmpty { listOf(message.senderUid) },
+                "senderName" to clampBytes(message.senderName.ifBlank { "Party" }, 100),
+                "participantUids" to message.participantUids.filter { it.isNotBlank() }.distinct().take(2).ifEmpty { listOf(message.senderUid) },
                 "messageType" to message.messageType,
-                "bodyText" to message.textContent.take(1000),
-                "attachmentUri" to message.attachmentRef.take(512),
-                "attachmentMimeType" to message.attachmentMimeType.take(100),
+                "bodyText" to clampBytes(message.textContent, 1000),
+                "attachmentUri" to clampBytes(message.attachmentRef, 512),
+                "attachmentMimeType" to clampBytes(message.attachmentMimeType, 100),
                 "attachmentName" to "",
                 "deliveryStatus" to message.deliveryStatus,
                 "proposedDueDateMillis" to message.proposedDueDateMillis.coerceAtLeast(-1L),
@@ -905,6 +969,8 @@ open class VerificationCloudRepository(
                 .document(message.messageId)
                 .set(data)
                 .await()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
         }
@@ -1112,6 +1178,8 @@ open class VerificationCloudRepository(
             participantUids = (d["participantUids"] as? List<String>).orEmpty(),
             lenderName = d["lenderName"] as? String ?: "",
             borrowerName = d["borrowerName"] as? String ?: "",
+            lenderPhone = d["lenderPhone"] as? String ?: "",
+            borrowerPhone = d["borrowerPhone"] as? String ?: "",
             creatorRole = d["creatorRole"] as? String ?: "GIVEN",
             currency = d["currency"] as? String ?: "INR",
             principalAmount = (d["principalAmount"] as? Number)?.toDouble() ?: 0.0,

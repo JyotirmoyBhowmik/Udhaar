@@ -148,6 +148,9 @@ open class SettingsRepository(
                 )
             }
         }
+        context?.let { ctx ->
+            com.jyotirmoyb.udhaar.sync.SyncTriggerManager.syncUserProfileNow(ctx)
+        }
     }
 
     suspend fun resolveCurrentFcmToken(): String {
@@ -198,23 +201,127 @@ open class SettingsRepository(
     suspend fun completeOnboarding(
         securityPin: String? = null,
         upiId: String? = null,
-        payeeName: String? = null
+        payeeName: String? = null,
+        phoneNumber: String? = null
     ) {
         if (!securityPin.isNullOrBlank()) {
             pinSecurityManager?.setPin(securityPin.trim())
         }
         val hasPinNow = pinSecurityManager?.hasPinConfigured() ?: false
+        val cleanUpi = upiId?.trim().orEmpty()
+        val cleanName = payeeName?.trim().orEmpty()
+        val cleanPhone = phoneNumber?.trim().orEmpty()
+
+        inMemorySettingsFallback.value = inMemorySettingsFallback.value.copy(
+            hasCompletedOnboarding = true,
+            upiId = cleanUpi.ifBlank { inMemorySettingsFallback.value.upiId },
+            payeeName = cleanName.ifBlank { inMemorySettingsFallback.value.payeeName },
+            phoneNumber = cleanPhone.ifBlank { inMemorySettingsFallback.value.phoneNumber },
+            biometricLockEnabled = if (hasPinNow) true else inMemorySettingsFallback.value.biometricLockEnabled
+        )
+
         context?.udhaarDataStore?.edit { prefs ->
             prefs[PrefKeys.HAS_COMPLETED_ONBOARDING] = true
-            if (!upiId.isNullOrBlank()) {
-                prefs[PrefKeys.UPI_ID] = upiId.trim()
+            if (cleanUpi.isNotBlank()) {
+                prefs[PrefKeys.UPI_ID] = cleanUpi
             }
-            if (!payeeName.isNullOrBlank()) {
-                prefs[PrefKeys.PAYEE_NAME] = payeeName.trim()
+            if (cleanName.isNotBlank()) {
+                prefs[PrefKeys.PAYEE_NAME] = cleanName
+            }
+            if (cleanPhone.isNotBlank()) {
+                prefs[PrefKeys.PHONE_NUMBER] = cleanPhone
             }
             if (hasPinNow) {
                 prefs[PrefKeys.BIOMETRIC_LOCK_ENABLED] = true
                 prefs[PrefKeys.PIN_CONFIGURED_REVISION] = System.currentTimeMillis().toString()
+            }
+        }
+
+        context?.let { ctx ->
+            runCatching {
+                EncryptedStorageManager.getEncryptedPreferences(ctx)
+                    .edit()
+                    .apply {
+                        if (cleanUpi.isNotBlank()) putString("upi_id", cleanUpi)
+                        if (cleanName.isNotBlank()) putString("payee_name", cleanName)
+                        if (cleanPhone.isNotBlank()) putString("user_phone_number", cleanPhone)
+                    }
+                    .apply()
+            }
+            com.jyotirmoyb.udhaar.sync.SyncTriggerManager.syncUserProfileNow(ctx)
+        }
+    }
+
+    suspend fun applyRemoteUserProfile(
+        displayName: String,
+        phoneNumber: String,
+        upiId: String,
+        defaultCurrency: String
+    ) {
+        val cleanName = displayName.trim()
+        val cleanPhone = phoneNumber.trim()
+        val cleanUpi = upiId.trim()
+        val parsedCurrency = CurrencyType.fromCode(defaultCurrency)
+
+        val currentFallback = inMemorySettingsFallback.value
+        val nextFallbackName = if (com.jyotirmoyb.udhaar.util.VerificationCryptoHelper.isPlaceholderSelfName(currentFallback.payeeName) && cleanName.isNotBlank()) {
+            cleanName
+        } else {
+            currentFallback.payeeName
+        }
+        val nextFallbackPhone = currentFallback.phoneNumber.ifBlank { cleanPhone }
+        val nextFallbackUpi = currentFallback.upiId.ifBlank { cleanUpi }
+        inMemorySettingsFallback.value = currentFallback.copy(
+            payeeName = nextFallbackName,
+            phoneNumber = nextFallbackPhone,
+            upiId = nextFallbackUpi
+        )
+
+        var mergedName = nextFallbackName
+        var mergedPhone = nextFallbackPhone
+        var mergedUpi = nextFallbackUpi
+
+        context?.udhaarDataStore?.edit { prefs ->
+            val existingName = prefs[PrefKeys.PAYEE_NAME].orEmpty()
+            val existingPhone = prefs[PrefKeys.PHONE_NUMBER].orEmpty()
+            val existingUpi = prefs[PrefKeys.UPI_ID].orEmpty()
+
+            if (com.jyotirmoyb.udhaar.util.VerificationCryptoHelper.isPlaceholderSelfName(existingName) && cleanName.isNotBlank()) {
+                prefs[PrefKeys.PAYEE_NAME] = cleanName
+                mergedName = cleanName
+            } else {
+                mergedName = existingName
+            }
+            if (existingPhone.isBlank() && cleanPhone.isNotBlank()) {
+                prefs[PrefKeys.PHONE_NUMBER] = cleanPhone
+                mergedPhone = cleanPhone
+            } else {
+                mergedPhone = existingPhone
+            }
+            if (existingUpi.isBlank() && cleanUpi.isNotBlank()) {
+                prefs[PrefKeys.UPI_ID] = cleanUpi
+                mergedUpi = cleanUpi
+            } else {
+                mergedUpi = existingUpi
+            }
+            if (prefs[PrefKeys.DEFAULT_CURRENCY].isNullOrBlank()) {
+                prefs[PrefKeys.DEFAULT_CURRENCY] = parsedCurrency.name
+                if (parsedCurrency == CurrencyType.NPR) {
+                    prefs[PrefKeys.NPR_ENABLED] = true
+                }
+            }
+        }
+
+        context?.let { ctx ->
+            runCatching {
+                EncryptedStorageManager.getEncryptedPreferences(ctx)
+                    .edit()
+                    .apply {
+                        if (mergedName.isNotBlank()) putString("payee_name", mergedName)
+                        if (mergedPhone.isNotBlank()) putString("user_phone_number", mergedPhone)
+                        if (mergedUpi.isNotBlank()) putString("upi_id", mergedUpi)
+                    }
+                    .apply()
             }
         }
     }

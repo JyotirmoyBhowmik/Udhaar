@@ -65,59 +65,75 @@ class SignInView {
 
   _renderSparkSignIn(card) {
     const t = this.i18n.t;
+    const emailPasswordEnabled = false;
 
-    card.innerHTML = `
-      <div class="auth-header">
-        <h1>${t("signin_title")}</h1>
-        <p>Sign in with your Google account or email</p>
-      </div>
-
-      <div style="margin-bottom: 1rem;">
-        <button type="button" id="spark-google-signin-btn" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-          <span class="google-icon">G</span> Sign in with Google
-        </button>
-      </div>
-
-      <div class="divider"><span>or sign in with email</span></div>
-
-      <form id="spark-signin-form">
-        <div class="form-group">
-          <label class="form-label" for="spark-signin-email">Email Address</label>
-          <input type="email" id="spark-signin-email" class="input-field" placeholder="name@example.com" required autocomplete="email">
-          <p id="spark-signin-email-error" class="form-error" style="display: none;"></p>
+    if (!emailPasswordEnabled) {
+      card.innerHTML = `
+        <div class="auth-header">
+          <h1>${t("signin_title")}</h1>
+          <p>Sign in with your Google account</p>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="spark-signin-password">Password</label>
-          <input type="password" id="spark-signin-password" class="input-field" placeholder="••••••••••" required autocomplete="current-password">
-          <div style="text-align: right; margin-top: 0.25rem;">
-            <button type="button" id="spark-forgot-pwd-btn" class="btn-link" style="font-size: 0.8125rem;">Forgot password?</button>
+        <div style="margin-bottom: 0.75rem;">
+          <button type="button" id="spark-google-signin-btn" class="btn btn-primary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+            <span class="google-icon">G</span> Continue with Google
+          </button>
+        </div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="auth-header">
+          <h1>${t("signin_title")}</h1>
+          <p>Sign in with your Google account or email</p>
+        </div>
+
+        <div style="margin-bottom: 1rem;">
+          <button type="button" id="spark-google-signin-btn" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
+            <span class="google-icon">G</span> Sign in with Google
+          </button>
+        </div>
+
+        <div class="divider"><span>or sign in with email</span></div>
+
+        <form id="spark-signin-form">
+          <div class="form-group">
+            <label class="form-label" for="spark-signin-email">Email Address</label>
+            <input type="email" id="spark-signin-email" class="input-field" placeholder="name@example.com" required autocomplete="email">
+            <p id="spark-signin-email-error" class="form-error" style="display: none;"></p>
           </div>
-          <p id="spark-signin-pwd-error" class="form-error" style="display: none;"></p>
-        </div>
 
-        <button type="submit" id="spark-signin-submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem;">
-          Sign In
-        </button>
+          <div class="form-group">
+            <label class="form-label" for="spark-signin-password">Password</label>
+            <input type="password" id="spark-signin-password" class="input-field" placeholder="••••••••••" required autocomplete="current-password">
+            <div style="text-align: right; margin-top: 0.25rem;">
+              <button type="button" id="spark-forgot-pwd-btn" class="btn-link" style="font-size: 0.8125rem;">Forgot password?</button>
+            </div>
+            <p id="spark-signin-pwd-error" class="form-error" style="display: none;"></p>
+          </div>
 
-        <div style="text-align: center; margin-top: 1.25rem;">
-          <a href="#signup" class="btn-link">${t("dont_have_account")}</a>
-        </div>
-      </form>
+          <button type="submit" id="spark-signin-submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem;">
+            Sign In
+          </button>
 
-      <div id="spark-reset-card" style="display: none; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--color-border);">
-        <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem;">Reset your password</h3>
-        <p class="input-hint" style="margin-bottom: 0.75rem;">Enter your email address and Firebase will send you a reset link.</p>
-        <div class="form-group">
-          <input type="email" id="spark-reset-email" class="input-field" placeholder="name@example.com">
+          <div style="text-align: center; margin-top: 1.25rem;">
+            <a href="#signup" class="btn-link">${t("dont_have_account")}</a>
+          </div>
+        </form>
+
+        <div id="spark-reset-card" style="display: none; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--color-border);">
+          <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem;">Reset your password</h3>
+          <p class="input-hint" style="margin-bottom: 0.75rem;">Enter your email address and Firebase will send you a reset link.</p>
+          <div class="form-group">
+            <input type="email" id="spark-reset-email" class="input-field" placeholder="name@example.com">
+          </div>
+          <div style="display: flex; gap: 0.5rem;">
+            <button type="button" id="spark-send-reset-btn" class="btn btn-primary" style="width: auto;">Send Reset Link</button>
+            <button type="button" id="spark-cancel-reset-btn" class="btn btn-secondary" style="width: auto;">Cancel</button>
+          </div>
+          <p id="spark-reset-status" class="input-hint" style="margin-top: 0.5rem; display: none;"></p>
         </div>
-        <div style="display: flex; gap: 0.5rem;">
-          <button type="button" id="spark-send-reset-btn" class="btn btn-primary" style="width: auto;">Send Reset Link</button>
-          <button type="button" id="spark-cancel-reset-btn" class="btn btn-secondary" style="width: auto;">Cancel</button>
-        </div>
-        <p id="spark-reset-status" class="input-hint" style="margin-top: 0.5rem; display: none;"></p>
-      </div>
-    `;
+      `;
+    }
 
     const form = card.querySelector("#spark-signin-form");
     const googleBtn = card.querySelector("#spark-google-signin-btn");

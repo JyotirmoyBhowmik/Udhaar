@@ -1,35 +1,46 @@
-# Udhaar — Reality Check & Architectural Audit (v32.0 Spark Mode)
+# Udhaar — Reality Check & Architectural Audit (v34.0 Spark Mode)
 
-**Document Version:** `32.0.0-AUDIT`  
-**Version Audited:** `versionName = "32.0"`, `versionCode = 32` (`app/build.gradle.kts`, `version.properties`, `package.json`)  
-**Scope:** End-to-end audit of `app/`, `baselineprofile/`, `firestore.rules`, `rules-tests/`, `web/`, `webapp/`, `.github/`, `docs/`, and `archive/`.
+**Document Version:** `34.0.0-AUDIT`  
+**Version Audited:** `versionName = "34.0"`, `versionCode = 34` (`app/build.gradle.kts`, `version.properties`, `package.json`)  
+**Scope:** End-to-end audit of `app/`, `baselineprofile/`, `firestore.rules`, `firestore.indexes.json`, `rules-tests/`, `web/`, `webapp/`, `.github/`, `docs/`, and `archive/`.
 
 ---
 
 ## 1. Executive Summary
 
-Udhaar v32.0 runs strictly on **local-first encrypted SQLCipher Room storage (v15)** plus the **Firebase Spark (Free) Tier** (Authentication, Firestore Security Rules & Indexes, and Firebase Hosting). All obsolete staging reports, duplicate Data Safety files, and legacy pre-Spark directories (`functions/`, `blaze_disabled/`, `admin/`) have been removed or consolidated under `archive/`.
+Udhaar v34.0 runs strictly on **local-first encrypted SQLCipher Room storage (v15)** plus the **Firebase Spark (Free) Tier** (Authentication, Firestore Security Rules & Indexes, and Firebase Hosting). In v34.0, end-to-end cloud sync (`schemaVersion = 2`) is wired directly into every normal Room write path (`LedgerRepository`, `PaymentRepository`, `PartyRepository`, `InstallmentRepository`, and `GuestWebRepository`) through a single `SyncEnqueuer` inside atomic Room `@Transaction`s.
 
 ---
 
-## 2. v31 → v32 Fix Verification Matrix
+## 2. v33 → v34 End-to-End Cloud Sync Verification Matrix
+
+| # | Requirement | Proving Code / Config | Proving Automated Test | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **1** | **Unified Atomic Write Path via `SyncEnqueuer` in Room `@Transaction`s** (records, partial payments, installment plans & installments, people, edits, settle, delete tombstones; dead `createTransactionLocalFirst` / `updateTransactionLocalFirst` / `recordPartialPaymentLocalFirst` removed) | `UdhaarDao.kt`, `SyncEnqueuer.kt`, `LedgerRepository.kt`, `PaymentRepository.kt`, `PartyRepository.kt`, `InstallmentRepository.kt`, `GuestWebRepository.kt`, `SyncRepository.kt` | `TwoDeviceSyncTest.kt` (`every normal write path enqueues a mutation in sync_outbox in the same Room transaction`) | **Verified** |
+| **2** | **Initial Backfill & Sync Now** (`LOCAL_ONLY` rows previewed via `countLocalOnlyBackfillCandidates()`, enqueued via `enqueueAllLocalOnlyRows()`, uploaded, and marked `SyncStatus.SYNCED`) | `SyncEnqueuer.kt`, `UdhaarDao.kt`, `SyncRepository.kt`, `AccountAndWebAccessSection.kt`, `AccountSignedInPanel.kt` | `TwoDeviceSyncTest.kt` (`when sync is turned on existing LOCAL_ONLY rows are previewed enqueued and marked SYNCED`) | **Verified** |
+| **3** | **Complete v2 Payloads (`schemaVersion = 2`), Updated `firestore.rules` Allow-Lists, & Lossless Rebuild on Pull** (direction, currency, amountPaid, interest type/rate/period/compounding, start/due dates, installment plan + installments, payment mode/date, notes, party fields, deletions; unknown fields ignored) | `SyncEnqueuer.kt`, `SyncConflictPolicy.kt`, `FirestoreSyncTransport.kt`, `SyncRepository.kt`, `firestore.rules` | `TwoDeviceSyncTest.kt` (`two devices sync full v2 payloads including direction currency interest payments installment plans people edits and tombstones`), `rules-tests/firestore-rules.test.js` (`D3`) | **Verified** |
+| **4** | **Typed `SyncError` Values, Outbox Retry/Backoff & Settings Status UI** (`Unauthenticated`, `EmailNotVerified`, `PermissionDenied`, `ResourceExhausted`, `Network`, `Conflict`, `Unknown`; exceptions never turned into `CONFLICT`; Settings displays last sync time, waiting count, and plain-language error + fix) | `SyncModels.kt`, `FirestoreSyncTransport.kt`, `SyncRepository.kt`, `TokenStore.kt`, `AccountSignedInPanel.kt`, `AccountAndWebAccessSection.kt` | `TwoDeviceSyncTest.kt` (`transport errors produce typed SyncError values keep mutation in outbox with backoff and do not mark record as CONFLICT`) | **Verified** |
+| **5** | **Pre-Sync & Resume Auth Reload (`user.reload()` + `getIdToken(true)`)** (refreshes `email_verified` before each sync and on app resume, displaying clear guidance when unverified) | `FirestoreSyncTransport.kt` (`reloadAndVerifyAuthUser`), `SyncTriggerManager.kt`, `SparkAuthController.kt`, `AccountAndWebAccessSection.kt` | `TwoDeviceSyncTest.kt`, `AccountAndWebAccessSectionTest.kt` | **Verified** |
+| **6** | **Automatic Sync Triggers** (debounced immediate sync after local writes, on app start, on foreground resume, on network connectivity return, plus periodic `SyncWorker`) | `SyncTriggerManager.kt`, `SyncModels.kt` (`SyncTriggerRegistry`), `MainActivity.kt`, `SyncWorker.kt` | `TwoDeviceSyncTest.kt` | **Verified** |
+| **7** | **Real-Time Foreground Snapshot Listeners & Composite Indexes** (live listeners on `people`, `records`, `plans`, `events` ordered by `updatedAtMs` while app is open + periodic pull + tombstone handling + `firestore.indexes.json`) | `SyncTriggerManager.kt`, `FirestoreSyncTransport.kt`, `SyncRepository.kt`, `firestore.indexes.json` | `TwoDeviceSyncTest.kt` | **Verified** |
+| **8** | **Debug Sync Diagnostics Screen (`SyncDiagnosticsSheet`)** (signed-in `uid`, `email_verified` claim, Firestore database ID, outbox size, `LOCAL_ONLY` count, last errors, last cursor) | `SyncDiagnosticsSheet.kt`, `SyncModels.kt` (`SyncDiagnosticsSnapshot`), `AccountAndWebAccessSection.kt`, `AccountSignedInPanel.kt` | `AccountAndWebAccessSectionTest.kt` | **Verified** |
+| **9** | **Comprehensive Unit, Fake-Transport, Two-Device & Firestore Rules Tests** | `TwoDeviceSyncTest.kt`, `RoomMigration12To13Test.kt`, `ReleaseSmokeInstrumentedTest.kt`, `rules-tests/firestore-rules.test.js` | `./gradlew :app:testDebugUnitTest`, `npm run test:rules` | **Verified** |
+| **10** | **Version Bump to `34.0`** | `app/build.gradle.kts` (`versionCode = 34`, `versionName = "34.0"`), `version.properties`, `package.json`, `docs/REALITY_CHECK.md` | `ReleaseSmokeTest.kt` | **Verified** |
+
+---
+
+## 3. Earlier v31 → v32 Baseline Verification Matrix
 
 | # | Requirement | Proving Code / Config | Proving Automated Test | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **1** | **Cloud Verification Gate (`BuildConfig.REQUIRE_CLOUD_VERIFICATION`, default `false`)** with 5-language wording & updated docs | `app/build.gradle.kts`, `CloudVerificationGateScreen.kt`, `UdhaarScreenRouter.kt`, `UdhaarViewModel.kt`, `docs/PLAY_DATA_SAFETY.md`, `docs/STORE_LISTING.md`, `README.md` | `VerificationAndMessagingV31Test.kt`, `ExampleUnitTest.kt` | **Verified** |
 | **2** | **Chat Safety (Report, Block & Mute for User and Thread)** stored locally + in Firestore & enforced in `firestore.rules` | `UdhaarEntities.kt` (`UserChatSafetyEntity`), `ChatRepository.kt`, `VerificationCloudRepository.kt`, `ChatSafetyDialogs.kt`, `CommunicationSheets.kt`, `firestore.rules` (`isUserBlockedBy`, `parentThreadAllowsMessage`) | `rules-tests/firestore-rules.test.js` (`A8`, `C8`), `VerificationAndMessagingV31Test.kt` | **Verified** |
-| **3** | **Docs Cleanup & Single Source of Truth** (`docs/STAGING_REPORT.md` & duplicate `docs/play-data-safety.md` deleted; `functions/`, `blaze_disabled/`, `admin/` archived under `archive/`) | `archive/README.md`, `docs/REALITY_CHECK.md`, `docs/PLAY_DATA_SAFETY.md`, `docs/STORE_LISTING.md`, `docs/launch-checklist.md` | `scripts/verify-launch-checklist.js`, `web-tests/stage_s10_release.test.js` | **Verified** |
-| **4** | **Firestore Rules: Verified Email Everywhere + Fuzz Tests + Per-Rule Coverage** | `firestore.rules` (`isVerifiedSignedIn()` across `/users/**`, `/guestLinks/**`, `/user_profiles/**`, `/shared_records/**`, `/chat_threads/**`) | `rules-tests/firestore-rules.test.js` (`A1–A8`, `B1–B6`, `C1–C8`, `D1` fuzz matrix) | **Verified** |
-| **5** | **Performance: LazyColumn Keys, Paging 3 Projections, Baseline Profile, Startup Benchmark, Native Symbols** | `UdhaarDao.kt`, `UdhaarProjections.kt`, `LedgerRepository.kt`, `DashboardViewModel.kt`, `DashboardScreen.kt`, `baselineprofile/src/main/java/.../BaselineProfileGenerator.kt`, `StartupBenchmarks.kt`, `app/build.gradle.kts` (`ndk { debugSymbolLevel = "SYMBOL_TABLE" }`) | `ColdStartPerformanceAndStrictModeTest.kt`, `LedgerRepositoryTest.kt` | **Verified** |
-| **6** | **Accessibility: Audited `contentDescription`, Clickable `Role`s, TalkBack & `fontScale = 2.0f` UI Tests** | `DashboardScreen.kt`, `AddEditUdhaarScreen.kt`, `PeopleDirectoryScreen.kt`, `CommunicationSheets.kt`, `DriveBackupPassphraseDialog.kt`, `DriveRestorePassphraseDialog.kt` | `AccessibilityTalkBackFontScaleTest.kt`, `ExampleRobolectricTest.kt` | **Verified** |
-| **7** | **Translations (5 Languages: `en`, `hi`, `bn`, `as`, `ne`) + CI Untranslated/Missing Key Test** | `app/src/main/res/values*/strings.xml`, `MainActivity.kt`, `AddEditPartyAndAmountSection.kt`, `AddEditTermsAndInterestSection.kt` | `ExampleUnitTest.kt` (`plainLanguageStyleGuide_andNoBannedWordsOrAllCapsRemain`) | **Verified** |
-| **8** | **Modular Files `< 600` Lines + Zero Raw `Log` Calls** (`VerificationSheets`, `CommunicationSheets`, `EncryptedStorageManager` split; `SafeLogger` used everywhere) | `VerificationSheets.kt` (546), `VerificationIncomingDialogs.kt` (478), `PaymentProfileShareSheets.kt` (523), `CommunicationSheets.kt` (576), `ChatMessageComponents.kt` (544), `ChatSafetyDialogs.kt` (559), `EncryptedStorageManager.kt` (408), `SqlCipherMigrationEngine.kt` (442), `KeystoreCryptoAndFileHelper.kt` (188) | `AppLoggerAndSecurityHardeningTest.kt` | **Verified** |
-| **9** | **CI Hardening: Gradle Managed Device (`ReleaseSmokeInstrumentedTest`), Dependabot, Fail on Detekt Warnings** | `.github/workflows/ci.yml` (`managed-device-smoke-test`), `.github/dependabot.yml`, `app/build.gradle.kts` (`--max-issues 0`), `config/detekt/detekt.yml` (`maxIssues: 0`) | `web-tests/stage_s10_release.test.js`, `gradle :app:detekt` | **Verified** |
-| **10** | **Version Bump to `32.0`** | `app/build.gradle.kts` (`versionCode = 32`, `versionName = "32.0"`), `version.properties`, `package.json` | `ReleaseSmokeTest.kt` | **Verified** |
+| **3** | **Firestore Rules: Verified Email Everywhere + Fuzz Tests + Per-Rule Coverage** | `firestore.rules` (`isVerifiedSignedIn()` across `/users/**`, `/guestLinks/**`, `/user_profiles/**`, `/shared_records/**`, `/chat_threads/**`) | `rules-tests/firestore-rules.test.js` (`A1–A8`, `B1–B6`, `C1–C8`, `D1–D3`) | **Verified** |
+| **4** | **Performance, Accessibility, 5-Language Translations (`en`, `hi`, `bn`, `as`, `ne`) & Modular Files** | `UdhaarDao.kt`, `DashboardScreen.kt`, `app/src/main/res/values*/strings.xml`, `SafeLogger.kt` | `ColdStartPerformanceAndStrictModeTest.kt`, `AccessibilityTalkBackFontScaleTest.kt`, `AppLoggerAndSecurityHardeningTest.kt` | **Verified** |
 
 ---
 
-## 3. Security & Privacy Invariants
+## 4. Security & Privacy Invariants
 
 1. **Local Storage Encryption:** 256-bit SQLCipher Room database (`UdhaarDatabase` v15) with fail-closed Android Keystore key wrapping (`EncryptedStorageManager.kt`).
 2. **Zero-Knowledge Backups:** PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM (`DriveBackupCrypto.kt`) for local `.udhaar` and Google Drive `appDataFolder` backups.

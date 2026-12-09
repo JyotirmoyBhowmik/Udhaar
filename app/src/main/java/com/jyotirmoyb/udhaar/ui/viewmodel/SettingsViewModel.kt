@@ -189,9 +189,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun completeOnboarding(pin: String, upiId: String, name: String) {
+    fun completeOnboarding(pin: String, upiId: String, name: String, phoneNumber: String = "") {
         viewModelScope.launch {
-            settingsRepository.completeOnboarding(securityPin = pin, upiId = upiId, payeeName = name)
+            settingsRepository.completeOnboarding(
+                securityPin = pin,
+                upiId = upiId,
+                payeeName = name,
+                phoneNumber = phoneNumber
+            )
             _showOnboardingDismissed.value = true
         }
     }

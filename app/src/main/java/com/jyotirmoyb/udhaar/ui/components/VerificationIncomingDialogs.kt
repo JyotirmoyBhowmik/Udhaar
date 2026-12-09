@@ -184,8 +184,28 @@ fun IncomingVerificationReviewSheet(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            VerificationDetailRow(stringResource(R.string.verification_label_lender), payload.lenderName)
-                            VerificationDetailRow(stringResource(R.string.verification_label_borrower), payload.borrowerName)
+                            val lenderPhone = if (payload.creatorRole == TransactionType.GIVEN) {
+                                payload.creatorPhone.trim()
+                            } else {
+                                payload.counterpartyPhone.trim()
+                            }
+                            val borrowerPhone = if (payload.creatorRole == TransactionType.GIVEN) {
+                                payload.counterpartyPhone.trim()
+                            } else {
+                                payload.creatorPhone.trim()
+                            }
+                            val lenderDisplay = if (lenderPhone.isNotBlank()) {
+                                "${payload.lenderName} ($lenderPhone)"
+                            } else {
+                                payload.lenderName
+                            }
+                            val borrowerDisplay = if (borrowerPhone.isNotBlank()) {
+                                "${payload.borrowerName} ($borrowerPhone)"
+                            } else {
+                                payload.borrowerName
+                            }
+                            VerificationDetailRow(stringResource(R.string.verification_label_lender), lenderDisplay)
+                            VerificationDetailRow(stringResource(R.string.verification_label_borrower), borrowerDisplay)
                             VerificationDetailRow(
                                 stringResource(R.string.verification_label_start_date),
                                 InterestCalculator.fmtDate(payload.startDateMillis)

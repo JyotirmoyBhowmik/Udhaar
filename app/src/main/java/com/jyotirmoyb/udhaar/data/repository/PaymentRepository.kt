@@ -10,6 +10,7 @@ import com.jyotirmoyb.udhaar.data.UdhaarTransaction
 import com.jyotirmoyb.udhaar.data.VerificationStatus
 import com.jyotirmoyb.udhaar.data.cloud.CloudPartialPayment
 import com.jyotirmoyb.udhaar.data.cloud.VerificationCloudRepository
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.AuditTrailHelper
 import com.jyotirmoyb.udhaar.util.InterestCalculator
 import com.jyotirmoyb.udhaar.util.SafeLogger
@@ -23,7 +24,8 @@ open class PaymentRepository(
     private val dao: UdhaarDao,
     private val settingsRepository: SettingsRepository,
     private val cloudRepository: VerificationCloudRepository? = null,
-    private val installmentRepository: InstallmentRepository? = null
+    private val installmentRepository: InstallmentRepository? = null,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     val allPartialPayments: Flow<List<PartialPayment>> = dao.getAllPartialPayments().catch { e ->
         SafeLogger.e("PaymentRepository", "Failed reading partial payments flow", e)
@@ -66,6 +68,7 @@ open class PaymentRepository(
         if (!notesRes.isValid) return -1L
 
         val cleanPaymentPaise = paymentAmountPaise
+        val freshTx = (if (transaction.id > 0L) dao.getTransactionById(transaction.id) else null) ?: transaction
 
         val settings = settingsRepository.userSettings.first()
         val selfName = settingsRepository.resolveSelfDisplayName(settings)
@@ -74,49 +77,51 @@ open class PaymentRepository(
             ?: selfName
         val remotePaymentId = "pay_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val nowMillis = System.currentTimeMillis()
-        val isSharedRecord = transaction.verificationStatus != VerificationStatus.LOCAL_ONLY
+        val isSharedRecord = freshTx.verificationStatus != VerificationStatus.LOCAL_ONLY
 
-        val plan = dao.getInstallmentPlanForTransactionSnapshot(transaction.id)
-        val updatedPaidPaise = transaction.amountPaidPaise + cleanPaymentPaise
-        val isTotalAccruedSatisfied = (updatedPaidPaise >= totalAccruedAmountPaise && totalAccruedAmountPaise > 0L)
+        val plan = dao.getInstallmentPlanForTransactionSnapshot(freshTx.id)
+        val updatedPaidPaise = freshTx.amountPaidPaise + cleanPaymentPaise
+        val effectiveTotalTarget = if (totalAccruedAmountPaise > 0L) totalAccruedAmountPaise else freshTx.principalAmountPaise
+        val isTotalAccruedSatisfied = (updatedPaidPaise >= effectiveTotalTarget && effectiveTotalTarget > 0L)
         val nowSettled = isTotalAccruedSatisfied || (plan != null && updatedPaidPaise >= plan.totalAmountDue)
-        val updatedTx = transaction.copy(
+        val updatedTx = freshTx.copy(
             amountPaidPaise = updatedPaidPaise,
             isSettled = nowSettled,
-            settledAtMillis = if (nowSettled) nowMillis else transaction.settledAtMillis
+            settledAtMillis = if (nowSettled) nowMillis else freshTx.settledAtMillis
         )
 
-        val formattedAmt = "${transaction.currency.symbol}${InterestCalculator.formatPaise(cleanPaymentPaise)}"
+        val formattedAmt = "${freshTx.currency.symbol}${InterestCalculator.formatPaise(cleanPaymentPaise)}"
         val auditEntry = AuditTrailEntry(
-            transactionId = transaction.id,
+            transactionId = freshTx.id,
             eventType = AuditEventType.PAYMENT_RECORDED,
             actorUserId = settings.cloudUserId,
             actorName = effectiveActor,
             summaryText = "$effectiveActor recorded partial payment of $formattedAmt via ${paymentMode.label}" +
                 if (isSharedRecord) " (awaiting counterparty acknowledgement)" else "",
-            contentHashSnapshot = transaction.contentHash,
+            contentHashSnapshot = freshTx.contentHash,
             isAcknowledged = !isSharedRecord
         )
 
         val settledAuditEntry = if (nowSettled) {
             AuditTrailEntry(
-                transactionId = transaction.id,
+                transactionId = freshTx.id,
                 eventType = AuditEventType.SETTLED,
                 actorUserId = settings.cloudUserId,
                 actorName = effectiveActor,
                 summaryText = "Record settled in full ($formattedAmt final payment)",
-                contentHashSnapshot = transaction.contentHash,
+                contentHashSnapshot = freshTx.contentHash,
                 isAcknowledged = true
             )
         } else null
 
         val paymentToInsert = PartialPayment(
-            transactionId = transaction.id,
+            transactionId = freshTx.id,
             amountPaise = cleanPaymentPaise,
             paymentMode = paymentMode,
             paidAtMillis = nowMillis,
             note = note.trim(),
             remotePaymentId = remotePaymentId,
+            syncId = remotePaymentId,
             recordedByUserId = settings.cloudUserId,
             recordedByName = effectiveActor,
             isAcknowledged = !isSharedRecord,
@@ -124,7 +129,7 @@ open class PaymentRepository(
             needsMyAcknowledgement = false
         )
 
-        val insertedPaymentId = dao.recordPartialPaymentAtomic(
+        val insertedPaymentId = syncEnqueuer.recordPaymentAtomic(
             payment = paymentToInsert,
             proofAttachment = proofAttachment,
             updatedTx = updatedTx,
@@ -134,25 +139,25 @@ open class PaymentRepository(
 
         if (plan != null) {
             installmentRepository?.applyPaymentToInstallments(
-                txId = transaction.id,
+                txId = freshTx.id,
                 paymentAmountPaise = cleanPaymentPaise,
                 paymentId = insertedPaymentId,
                 paidAtMillis = nowMillis
             )
         }
 
-        if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && transaction.remoteId.isNotBlank()) {
+        if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && freshTx.remoteId.isNotBlank()) {
             runCatching {
-                val safeRemoteId = transaction.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+                val safeRemoteId = freshTx.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                 val safePaymentId = remotePaymentId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                 val participants = listOfNotNull(
                     settings.cloudUserId.takeIf { it.isNotBlank() },
-                    transaction.counterpartyUserId.takeIf { it.isNotBlank() }
+                    freshTx.counterpartyUserId.takeIf { it.isNotBlank() }
                 ).distinct()
                 val encNote = VerificationCryptoHelper.encryptE2eeField(
                     note.trim(),
-                    transaction.remoteId,
-                    transaction.shareToken
+                    freshTx.remoteId,
+                    freshTx.shareToken
                 ).take(1024)
                 cloudRepository?.createPartialPayment(
                     CloudPartialPayment(
@@ -196,11 +201,8 @@ open class PaymentRepository(
             acknowledgedAtMillis = nowMillis,
             needsMyAcknowledgement = false
         )
-        dao.updatePartialPayment(updatedPayment)
-
         val formattedAmt = "${transaction.currency.symbol}${InterestCalculator.formatPaise(payment.amountPaise)}"
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
+        val auditEntry = AuditTrailEntry(
             transactionId = transaction.id,
             eventType = AuditEventType.PAYMENT_ACKNOWLEDGED,
             actorUserId = settings.cloudUserId,
@@ -209,6 +211,7 @@ open class PaymentRepository(
             contentHashSnapshot = transaction.contentHash,
             isAcknowledged = true
         )
+        syncEnqueuer.acknowledgePaymentAtomic(transaction, updatedPayment, auditEntry)
 
         if (settings.cloudVerificationConsent &&
             settings.cloudUserId.isNotBlank() &&
@@ -243,23 +246,25 @@ open class PaymentRepository(
         payment: PartialPayment,
         totalAccruedAmountPaise: Long
     ) {
-        val updatedPaidPaise = (transaction.amountPaidPaise - payment.amountPaise).coerceAtLeast(0L)
+        val freshTx = (if (transaction.id > 0L) dao.getTransactionById(transaction.id) else null) ?: transaction
+        val updatedPaidPaise = (freshTx.amountPaidPaise - payment.amountPaise).coerceAtLeast(0L)
         val planResult = installmentRepository?.recalculateInstallmentsForTotalPaid(
-            txId = transaction.id,
+            txId = freshTx.id,
             totalPaidPaise = updatedPaidPaise
         )
+        val effectiveTotalTarget = if (totalAccruedAmountPaise > 0L) totalAccruedAmountPaise else freshTx.principalAmountPaise
         val nowSettled = (planResult?.isPlanFullySettled == true) ||
-            (updatedPaidPaise >= totalAccruedAmountPaise && totalAccruedAmountPaise > 0L)
-        val updatedTx = transaction.copy(
+            (updatedPaidPaise >= effectiveTotalTarget && effectiveTotalTarget > 0L)
+        val updatedTx = freshTx.copy(
             amountPaidPaise = updatedPaidPaise,
             isSettled = nowSettled,
-            settledAtMillis = if (nowSettled) transaction.settledAtMillis else null
+            settledAtMillis = if (nowSettled) freshTx.settledAtMillis else null
         )
-        dao.deletePartialPaymentAtomic(payment, updatedTx)
+        syncEnqueuer.deletePaymentAtomic(payment, updatedTx)
         val settings = settingsRepository.userSettings.first()
-        if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && transaction.remoteId.isNotBlank()) {
+        if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && freshTx.remoteId.isNotBlank()) {
             runCatching {
-                val safeRemoteId = transaction.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+                val safeRemoteId = freshTx.remoteId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
                 cloudRepository?.updateSharedRecordTermsOrStatus(
                     remoteId = safeRemoteId,
                     updates = mapOf(

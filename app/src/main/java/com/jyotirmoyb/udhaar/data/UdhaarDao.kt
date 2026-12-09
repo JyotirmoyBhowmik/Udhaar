@@ -359,6 +359,41 @@ interface UdhaarDao {
     @Query("SELECT * FROM installment_plans WHERE id = :planId LIMIT 1")
     suspend fun getInstallmentPlanById(planId: Long): InstallmentPlan?
 
+    @Query("SELECT * FROM installment_plans WHERE syncId = :syncId LIMIT 1")
+    suspend fun getInstallmentPlanBySyncId(syncId: String): InstallmentPlan?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSyncOutbox(entry: SyncOutboxEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSyncOutboxAll(entries: List<SyncOutboxEntity>): List<Long>
+
+    @Update
+    suspend fun updateSyncOutbox(entry: SyncOutboxEntity)
+
+    @Query("SELECT * FROM sync_outbox ORDER BY id ASC")
+    suspend fun getAllSyncOutboxSnapshot(): List<SyncOutboxEntity>
+
+    @Query("SELECT * FROM sync_outbox WHERE entity = :entity AND syncId = :syncId ORDER BY id DESC LIMIT 1")
+    suspend fun getSyncOutboxByEntityAndSyncId(entity: String, syncId: String): SyncOutboxEntity?
+
+    @Query("DELETE FROM sync_outbox WHERE entity = :entity AND syncId = :syncId AND status = 'PENDING'")
+    suspend fun deletePendingOutboxForEntity(entity: String, syncId: String)
+
+    @Transaction
+    suspend fun updateTransactionWithAuditAndOutboxAtomic(
+        transaction: UdhaarTransaction,
+        auditEntry: AuditTrailEntry? = null,
+        recordOutbox: SyncOutboxEntity
+    ) {
+        updateTransaction(transaction)
+        if (auditEntry != null) {
+            insertAuditTrailEntry(auditEntry.copy(transactionId = transaction.id))
+        }
+        deletePendingOutboxForEntity("record", recordOutbox.syncId)
+        insertSyncOutbox(recordOutbox)
+    }
+
     @Query("SELECT * FROM installment_plans")
     fun getAllInstallmentPlans(): Flow<List<InstallmentPlan>>
 
@@ -436,7 +471,9 @@ interface UdhaarDao {
         transactionId: Long,
         payment: PartialPayment,
         proofAttachmentId: Long? = null,
-        auditEntry: AuditTrailEntry
+        auditEntry: AuditTrailEntry,
+        paymentOutbox: SyncOutboxEntity? = null,
+        recordOutbox: SyncOutboxEntity? = null
     ): Long {
         val tx = getTransactionById(transactionId)
             ?: throw IllegalStateException("Transaction not found for ID: $transactionId")
@@ -468,11 +505,21 @@ interface UdhaarDao {
             isSettled = isSettled,
             settledAtMillis = if (isSettled) System.currentTimeMillis() else tx.settledAtMillis,
             pendingPaymentClaim = "",
-            lastGuestAction = "PAYMENT_CONFIRMED"
+            lastGuestAction = "PAYMENT_CONFIRMED",
+            clientRev = tx.clientRev + 1L,
+            hlc = recordOutbox?.hlc?.ifBlank { tx.hlc } ?: tx.hlc,
+            syncStatus = if (recordOutbox != null) SyncStatus.PENDING_PUSH else tx.syncStatus
         )
         updateTransaction(updatedTx)
 
         insertAuditTrailEntry(auditEntry.copy(transactionId = transactionId))
+        if (paymentOutbox != null) {
+            insertSyncOutbox(paymentOutbox)
+        }
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", updatedTx.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
 
         return insertedPaymentId
     }
@@ -483,7 +530,9 @@ interface UdhaarDao {
         proofAttachment: Attachment?,
         updatedTx: UdhaarTransaction,
         auditEntry: AuditTrailEntry,
-        settledAuditEntry: AuditTrailEntry? = null
+        settledAuditEntry: AuditTrailEntry? = null,
+        paymentOutbox: SyncOutboxEntity? = null,
+        recordOutbox: SyncOutboxEntity? = null
     ): Long {
         if (payment.remotePaymentId.isNotBlank()) {
             val existing = getPartialPaymentsForTransactionSnapshot(payment.transactionId)
@@ -505,20 +554,51 @@ interface UdhaarDao {
         if (settledAuditEntry != null) {
             insertAuditTrailEntry(settledAuditEntry.copy(transactionId = payment.transactionId))
         }
+        if (paymentOutbox != null) {
+            insertSyncOutbox(paymentOutbox)
+        }
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", updatedTx.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
         return insertedPaymentId
+    }
+
+    @Transaction
+    suspend fun acknowledgePartialPaymentAtomic(
+        updatedPayment: PartialPayment,
+        auditEntry: AuditTrailEntry,
+        paymentOutbox: SyncOutboxEntity
+    ) {
+        updatePartialPayment(updatedPayment)
+        insertAuditTrailEntry(auditEntry)
+        insertSyncOutbox(paymentOutbox)
     }
 
     @Transaction
     suspend fun deletePartialPaymentAtomic(
         payment: PartialPayment,
-        updatedTx: UdhaarTransaction
+        updatedTx: UdhaarTransaction,
+        paymentTombstoneOutbox: SyncOutboxEntity? = null,
+        recordOutbox: SyncOutboxEntity? = null
     ) {
         deletePartialPayment(payment)
         updateTransaction(updatedTx)
+        if (paymentTombstoneOutbox != null) {
+            insertSyncOutbox(paymentTombstoneOutbox)
+        }
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", updatedTx.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
     }
 
     @Transaction
-    suspend fun deleteTransactionAtomic(transactionId: Long) {
+    suspend fun deleteTransactionAtomic(
+        transactionId: Long,
+        recordTombstoneOutbox: SyncOutboxEntity? = null,
+        planTombstoneOutbox: SyncOutboxEntity? = null
+    ) {
         deleteAttachmentsForTransaction(transactionId)
         deletePartialPaymentsForTransaction(transactionId)
         deleteAuditTrailForTransaction(transactionId)
@@ -526,25 +606,239 @@ interface UdhaarDao {
         deleteChatThreadsForTransaction(transactionId)
         deleteInstallmentPlanForTransaction(transactionId)
         deleteTransactionById(transactionId)
+        if (planTombstoneOutbox != null) {
+            deletePendingOutboxForEntity("plan", planTombstoneOutbox.syncId)
+            insertSyncOutbox(planTombstoneOutbox)
+        }
+        if (recordTombstoneOutbox != null) {
+            deletePendingOutboxForEntity("record", recordTombstoneOutbox.syncId)
+            insertSyncOutbox(recordTombstoneOutbox)
+        }
     }
 
     @Transaction
     suspend fun saveTransactionWithAuditAtomic(
         transaction: UdhaarTransaction,
-        auditEntry: AuditTrailEntry
+        auditEntry: AuditTrailEntry?,
+        isUpdate: Boolean = false,
+        partyToInsert: PartyEntity? = null,
+        partyToUpdate: PartyEntity? = null,
+        partyOutbox: SyncOutboxEntity? = null,
+        recordOutbox: SyncOutboxEntity? = null
     ): Long {
-        val savedId = insertTransaction(transaction)
-        insertAuditTrailEntry(auditEntry.copy(transactionId = savedId))
+        val resolvedPartyId = when {
+            partyToInsert != null -> insertParty(partyToInsert)
+            partyToUpdate != null -> {
+                updateParty(partyToUpdate)
+                partyToUpdate.partyId
+            }
+            else -> transaction.partyId
+        }
+        if (partyOutbox != null) {
+            deletePendingOutboxForEntity("person", partyOutbox.syncId)
+            insertSyncOutbox(partyOutbox)
+        }
+        val txWithParty = if (resolvedPartyId != null && resolvedPartyId > 0L) {
+            transaction.copy(partyId = resolvedPartyId)
+        } else {
+            transaction
+        }
+        val savedId = if (isUpdate && txWithParty.id > 0L) {
+            updateTransaction(txWithParty)
+            txWithParty.id
+        } else {
+            insertTransaction(txWithParty)
+        }
+        if (auditEntry != null) {
+            insertAuditTrailEntry(auditEntry.copy(transactionId = savedId))
+        }
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", recordOutbox.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
         return savedId
+    }
+
+    @Transaction
+    suspend fun updateTransactionAndOutboxAtomic(
+        transaction: UdhaarTransaction,
+        recordOutbox: SyncOutboxEntity
+    ) {
+        updateTransaction(transaction)
+        deletePendingOutboxForEntity("record", recordOutbox.syncId)
+        insertSyncOutbox(recordOutbox)
     }
 
     @Transaction
     suspend fun toggleSettlementAtomic(
         updatedTx: UdhaarTransaction,
-        auditEntry: AuditTrailEntry
+        auditEntry: AuditTrailEntry,
+        recordOutbox: SyncOutboxEntity? = null
     ) {
         updateTransaction(updatedTx)
         insertAuditTrailEntry(auditEntry.copy(transactionId = updatedTx.id))
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", recordOutbox.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
+    }
+
+    @Transaction
+    suspend fun savePartyAndOutboxAtomic(
+        party: PartyEntity,
+        outbox: SyncOutboxEntity
+    ): Long {
+        val id = insertParty(party)
+        deletePendingOutboxForEntity("person", outbox.syncId)
+        insertSyncOutbox(outbox)
+        return id
+    }
+
+    @Transaction
+    suspend fun savePartiesAndOutboxAtomic(
+        parties: List<PartyEntity>,
+        outboxes: List<SyncOutboxEntity>
+    ): List<Long> {
+        val ids = insertParties(parties)
+        for (outbox in outboxes) {
+            deletePendingOutboxForEntity("person", outbox.syncId)
+            insertSyncOutbox(outbox)
+        }
+        return ids
+    }
+
+    @Transaction
+    suspend fun updatePartyAndOutboxAtomic(
+        party: PartyEntity,
+        outbox: SyncOutboxEntity
+    ) {
+        updateParty(party)
+        deletePendingOutboxForEntity("person", outbox.syncId)
+        insertSyncOutbox(outbox)
+    }
+
+    @Transaction
+    suspend fun deletePartyAndOutboxAtomic(
+        partyId: Long,
+        tombstoneOutbox: SyncOutboxEntity?
+    ) {
+        deletePartyById(partyId)
+        if (tombstoneOutbox != null) {
+            deletePendingOutboxForEntity("person", tombstoneOutbox.syncId)
+            insertSyncOutbox(tombstoneOutbox)
+        }
+    }
+
+    @Transaction
+    suspend fun mergePartiesAndOutboxAtomic(
+        mergedPrimary: PartyEntity,
+        secondaryPartyId: Long,
+        primaryOutbox: SyncOutboxEntity,
+        secondaryTombstoneOutbox: SyncOutboxEntity?
+    ) {
+        insertParty(mergedPrimary)
+        deletePendingOutboxForEntity("person", primaryOutbox.syncId)
+        insertSyncOutbox(primaryOutbox)
+        if (secondaryPartyId > 0L && mergedPrimary.partyId > 0L) {
+            relinkTransactionsForPartyId(secondaryPartyId, mergedPrimary.partyId, mergedPrimary.name)
+            relinkChatMessagesForPartyId(secondaryPartyId, mergedPrimary.partyId, mergedPrimary.name)
+            relinkChatThreadsForPartyId(secondaryPartyId, mergedPrimary.partyId, mergedPrimary.name)
+            deletePartyById(secondaryPartyId)
+            if (secondaryTombstoneOutbox != null) {
+                deletePendingOutboxForEntity("person", secondaryTombstoneOutbox.syncId)
+                insertSyncOutbox(secondaryTombstoneOutbox)
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun saveInstallmentPlanAndOutboxAtomic(
+        existingPlanIdToDelete: Long?,
+        planToInsert: InstallmentPlan,
+        baseInstallments: List<Installment>,
+        markCompleted: Boolean,
+        updatedTx: UdhaarTransaction,
+        auditEntry: AuditTrailEntry,
+        planOutbox: SyncOutboxEntity,
+        recordOutbox: SyncOutboxEntity
+    ): Long {
+        if (existingPlanIdToDelete != null && existingPlanIdToDelete > 0L) {
+            deleteInstallmentsForPlan(existingPlanIdToDelete)
+            deleteInstallmentPlanById(existingPlanIdToDelete)
+        }
+        val planId = insertInstallmentPlan(planToInsert)
+        val installmentsWithPlanId = baseInstallments.map { it.copy(planId = planId) }
+        insertInstallments(installmentsWithPlanId)
+        if (markCompleted) {
+            updateInstallmentPlan(planToInsert.copy(id = planId, status = InstallmentPlanStatus.COMPLETED))
+        }
+        updateTransaction(updatedTx)
+        insertAuditTrailEntry(auditEntry.copy(transactionId = updatedTx.id))
+        deletePendingOutboxForEntity("plan", planOutbox.syncId)
+        insertSyncOutbox(planOutbox)
+        deletePendingOutboxForEntity("record", recordOutbox.syncId)
+        insertSyncOutbox(recordOutbox)
+        return planId
+    }
+
+    @Transaction
+    suspend fun updateInstallmentPlanAndOutboxAtomic(
+        updatedPlan: InstallmentPlan?,
+        updatedInstallments: List<Installment>,
+        replaceInstallmentsForPlanId: Long? = null,
+        updatedTx: UdhaarTransaction? = null,
+        auditEntry: AuditTrailEntry? = null,
+        planOutbox: SyncOutboxEntity,
+        recordOutbox: SyncOutboxEntity? = null
+    ) {
+        if (replaceInstallmentsForPlanId != null && replaceInstallmentsForPlanId > 0L) {
+            deleteInstallmentsForPlan(replaceInstallmentsForPlanId)
+            insertInstallments(updatedInstallments.map { it.copy(planId = replaceInstallmentsForPlanId) })
+        } else if (updatedInstallments.isNotEmpty()) {
+            updateInstallments(updatedInstallments)
+        }
+        if (updatedPlan != null) {
+            updateInstallmentPlan(updatedPlan)
+        }
+        if (updatedTx != null) {
+            updateTransaction(updatedTx)
+        }
+        if (auditEntry != null) {
+            insertAuditTrailEntry(auditEntry)
+        }
+        deletePendingOutboxForEntity("plan", planOutbox.syncId)
+        insertSyncOutbox(planOutbox)
+        if (recordOutbox != null) {
+            deletePendingOutboxForEntity("record", recordOutbox.syncId)
+            insertSyncOutbox(recordOutbox)
+        }
+    }
+
+    @Transaction
+    suspend fun backfillLocalOnlyOutboxAtomic(
+        partiesToUpdate: List<PartyEntity>,
+        txsToUpdate: List<UdhaarTransaction>,
+        paymentsToUpdate: List<PartialPayment>,
+        plansToUpdate: List<InstallmentPlan>,
+        outboxes: List<SyncOutboxEntity>
+    ): Int {
+        for (party in partiesToUpdate) {
+            updateParty(party)
+        }
+        for (tx in txsToUpdate) {
+            updateTransaction(tx)
+        }
+        for (pay in paymentsToUpdate) {
+            updatePartialPayment(pay)
+        }
+        for (plan in plansToUpdate) {
+            updateInstallmentPlan(plan)
+        }
+        for (outbox in outboxes) {
+            deletePendingOutboxForEntity(outbox.entity, outbox.syncId)
+            insertSyncOutbox(outbox)
+        }
+        return outboxes.size
     }
 
     @Transaction

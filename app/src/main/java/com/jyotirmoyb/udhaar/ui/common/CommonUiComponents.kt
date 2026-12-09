@@ -108,6 +108,7 @@ fun SettingsSectionCard(
     subtitle: String,
     testTag: String,
     initiallyExpanded: Boolean = false,
+    statusBadge: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     @Suppress("UNUSED_VARIABLE")
@@ -148,6 +149,9 @@ fun SettingsSectionCard(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
+            }
+            if (statusBadge != null) {
+                statusBadge()
             }
             IconButton(
                 onClick = { isExpanded = !isExpanded },

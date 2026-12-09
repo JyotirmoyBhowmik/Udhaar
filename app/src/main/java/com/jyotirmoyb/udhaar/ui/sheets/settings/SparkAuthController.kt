@@ -199,7 +199,7 @@ class FirebaseSparkAuthController(
 
     private suspend fun deleteUserCollections(db: FirebaseFirestore, uid: String) {
         val userDoc = db.collection("users").document(uid)
-        val subcollections = listOf("records", "people", "plans", "attachments")
+        val subcollections = listOf("records", "people", "plans", "events", "attachments", "blocked_users")
         for (sub in subcollections) {
             runCatching {
                 val snap = userDoc.collection(sub).get().await()
@@ -210,6 +210,7 @@ class FirebaseSparkAuthController(
         }
         runCatching { userDoc.collection("meta").document("syncSignal").delete().await() }
         runCatching { userDoc.delete().await() }
+        runCatching { db.collection("user_profiles").document(uid).delete().await() }
     }
 
     private suspend fun deleteGuestLinkAndSubcollections(db: FirebaseFirestore, linkId: String) {
@@ -228,9 +229,21 @@ class FirebaseSparkAuthController(
         if (uid.isBlank()) return
         val db = firestoreProvider() ?: return
         deleteUserCollections(db, uid)
+        val deletedIds = mutableSetOf<String>()
+        runCatching {
+            val linksSnap = db.collection("guestLinks")
+                .whereEqualTo("ownerUid", uid)
+                .limit(50)
+                .get()
+                .await()
+            for (linkDoc in linksSnap.documents) {
+                deleteGuestLinkAndSubcollections(db, linkDoc.id)
+                deletedIds.add(linkDoc.id)
+            }
+        }
         for (linkId in knownLinkIds.distinct()) {
-            if (linkId.length >= 12) {
-                runCatching { db.collection("guestLinks").document(linkId).delete().await() }
+            if (linkId.length >= 12 && linkId !in deletedIds) {
+                deleteGuestLinkAndSubcollections(db, linkId)
             }
         }
     }

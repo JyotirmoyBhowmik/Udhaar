@@ -297,6 +297,8 @@ fun VerificationShareSheet(
                     val shareMessage = remember(transaction, shareLink, settings, shareAttachmentsWithPerson, attachments) {
                         val calc = InterestCalculator.calculate(transaction)
                         val myName = settings.payeeName.ifBlank { "Udhaar User" }
+                        val myPhone = settings.phoneNumber.trim()
+                        val partyPhone = transaction.phoneNumber.trim()
                         val roleDesc = if (transaction.transactionType == TransactionType.GIVEN) {
                             "*$myName* lent *${InterestCalculator.formatPaise(transaction.principalAmountPaise, transaction.currency)}* to *${transaction.partyName}*"
                         } else {
@@ -306,6 +308,12 @@ fun VerificationShareSheet(
                             append("*Udhaar Record Verification*\n")
                             append("Namaste ${transaction.partyName},\n\n")
                             append("• $roleDesc\n")
+                            if (myPhone.isNotBlank()) {
+                                append("• From: *$myName* ($myPhone)\n")
+                            }
+                            if (partyPhone.isNotBlank()) {
+                                append("• Contact: *${transaction.partyName}* ($partyPhone)\n")
+                            }
                             append("• Net Balance: *${InterestCalculator.formatCurrency(calc.netBalanceDue, transaction.currency)}*\n")
                             append("• ID: `${transaction.contentHash.take(10)}`\n")
                             if (shareAttachmentsWithPerson && attachments.isNotEmpty()) {

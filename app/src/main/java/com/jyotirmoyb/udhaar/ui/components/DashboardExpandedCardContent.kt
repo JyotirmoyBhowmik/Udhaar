@@ -86,7 +86,9 @@ internal fun ExpandedTransactionCardContent(
     onSnoozeClick: (recordId: Long, days: Int) -> Unit,
     onStopRemindersClick: (recordId: Long) -> Unit,
     onEnableRemindersClick: (recordId: Long) -> Unit,
-    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)?
+    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)?,
+    onQuickRecordPaymentClick: (() -> Unit)? = null,
+    onShareVerificationLinkClick: (() -> Unit)? = null
 ) {
     val tx = summary.transaction
     val isGiven = tx.transactionType == TransactionType.GIVEN
@@ -569,6 +571,67 @@ internal fun ExpandedTransactionCardContent(
                 shape = UdhaarShapeTokens.Corner8
             ) {
                 Text(stringResource(R.string.borrower_btn_ask_details), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+
+    if (!tx.isSettled && (onQuickRecordPaymentClick != null || onShareVerificationLinkClick != null)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onQuickRecordPaymentClick != null) {
+                OutlinedButton(
+                    onClick = onQuickRecordPaymentClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .pressScaleFeedback()
+                        .testTag("card_quick_pay_button_${tx.id}"),
+                    shape = UdhaarShapeTokens.Corner12,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = UdhaarIcons.Payments,
+                        contentDescription = stringResource(R.string.quick_action_record_payment),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.quick_action_record_payment),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (onShareVerificationLinkClick != null) {
+                OutlinedButton(
+                    onClick = onShareVerificationLinkClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .pressScaleFeedback()
+                        .testTag("card_verify_link_button_${tx.id}"),
+                    shape = UdhaarShapeTokens.Corner12,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = UdhaarIcons.Verified,
+                        contentDescription = stringResource(R.string.quick_action_verify_link),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.quick_action_verify_link),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

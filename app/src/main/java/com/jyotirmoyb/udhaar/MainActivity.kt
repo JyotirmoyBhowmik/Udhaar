@@ -90,6 +90,7 @@ open class MainActivity : FragmentActivity() {
         ChatNotificationHelper.ensureNotificationChannel(this)
         com.jyotirmoyb.udhaar.notification.GuestActionNotificationHelper.ensureNotificationChannel(this)
         com.jyotirmoyb.udhaar.sync.CleanExpiredGuestLinksWorker.enqueueWeekly(this)
+        com.jyotirmoyb.udhaar.sync.SyncTriggerManager.init(applicationContext)
         extractIntentPayloads(intent)
 
         val repo = if (::injectedRepository.isInitialized) {
@@ -219,11 +220,13 @@ open class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         com.jyotirmoyb.udhaar.sync.ForegroundGuestActionListener.start(this)
+        com.jyotirmoyb.udhaar.sync.SyncTriggerManager.onAppForegrounded(this)
     }
 
     override fun onStop() {
         super.onStop()
         com.jyotirmoyb.udhaar.sync.ForegroundGuestActionListener.stop()
+        com.jyotirmoyb.udhaar.sync.SyncTriggerManager.onAppBackgrounded()
     }
 
     override fun onNewIntent(intent: Intent) {

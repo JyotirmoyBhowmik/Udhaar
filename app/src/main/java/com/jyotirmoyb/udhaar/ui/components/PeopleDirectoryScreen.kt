@@ -62,6 +62,7 @@ import com.jyotirmoyb.udhaar.ui.theme.PureBlack
 import com.jyotirmoyb.udhaar.ui.theme.PureWhite
 import com.jyotirmoyb.udhaar.ui.theme.SecondaryInkGrey
 import com.jyotirmoyb.udhaar.ui.theme.SubtleSurfaceGrey
+import com.jyotirmoyb.udhaar.util.CalculatedUdhaarSummary
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,7 +84,10 @@ fun PeopleDirectoryContent(
     onToggleFavorite: (PartyEntity) -> Unit = {},
     isInitialLoading: Boolean = false,
     isAmountsHidden: Boolean = false,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    onQuickRecordPayment: ((CalculatedUdhaarSummary) -> Unit)? = null,
+    onQuickRemind: ((CalculatedUdhaarSummary) -> Unit)? = null,
+    onQuickVerifyLink: ((CalculatedUdhaarSummary) -> Unit)? = null
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
     var selectedAdaptivePartyId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -328,6 +332,13 @@ fun PeopleDirectoryContent(
                         key = { "${it.party.partyId}_${it.party.name}" }
                     ) { khata ->
                         val partyUnread = unreadCountByPartyName[khata.party.name.trim().lowercase()] ?: 0
+                        val topActiveSummary = khata.transactions
+                            .filter { !it.transaction.isSettled }
+                            .sortedWith(
+                                compareByDescending<CalculatedUdhaarSummary> { it.isOverdue }
+                                    .thenByDescending { it.netBalanceDue }
+                            )
+                            .firstOrNull()
                         Box(modifier = udhaarAnimateItem(reducedMotion)) {
                             PartyDirectoryCard(
                                 khata = khata,
@@ -340,7 +351,22 @@ fun PeopleDirectoryContent(
                                 },
                                 onChatClick = { onOpenPartyGeneralChat(khata.party) },
                                 onAddLoanClick = { onQuickAddLoanForParty(khata.party) },
-                                onToggleFavorite = { onToggleFavorite(khata.party) }
+                                onToggleFavorite = { onToggleFavorite(khata.party) },
+                                onQuickPayClick = if (topActiveSummary != null && onQuickRecordPayment != null) {
+                                    { onQuickRecordPayment(topActiveSummary) }
+                                } else {
+                                    null
+                                },
+                                onRemindClick = if (topActiveSummary != null && onQuickRemind != null) {
+                                    { onQuickRemind(topActiveSummary) }
+                                } else {
+                                    null
+                                },
+                                onVerifyLinkClick = if (topActiveSummary != null && onQuickVerifyLink != null) {
+                                    { onQuickVerifyLink(topActiveSummary) }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }

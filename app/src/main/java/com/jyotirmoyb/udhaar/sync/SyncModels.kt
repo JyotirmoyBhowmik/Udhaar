@@ -194,3 +194,115 @@ data class DeviceDto(
 data class DeviceListResponse(
     val devices: List<DeviceDto> = emptyList()
 )
+
+object SyncTriggerRegistry {
+    @Volatile
+    private var localWriteListener: (() -> Unit)? = null
+
+    fun setLocalWriteListener(listener: (() -> Unit)?) {
+        localWriteListener = listener
+    }
+
+    fun notifyLocalWrite() {
+        localWriteListener?.invoke()
+    }
+}
+
+sealed class SyncError(
+    val code: String,
+    val userMessage: String,
+    val fixSuggestion: String,
+    val isRetryable: Boolean
+) {
+    object Unauthenticated : SyncError(
+        code = "UNAUTHENTICATED",
+        userMessage = "You are not signed in to your cloud sync account.",
+        fixSuggestion = "Sign in again in Settings > Account & Cloud Sync to resume syncing.",
+        isRetryable = true
+    )
+
+    object EmailNotVerified : SyncError(
+        code = "EMAIL_NOT_VERIFIED",
+        userMessage = "Your email address is not verified yet.",
+        fixSuggestion = "Open your inbox and click the verification link, then tap 'Sync now' or reopen the app.",
+        isRetryable = true
+    )
+
+    object PermissionDenied : SyncError(
+        code = "PERMISSION_DENIED",
+        userMessage = "Cloud database rejected the sync request due to security rules or missing email verification.",
+        fixSuggestion = "Verify your email address or sign out and sign back in to refresh your credentials.",
+        isRetryable = true
+    )
+
+    object ResourceExhausted : SyncError(
+        code = "RESOURCE_EXHAUSTED",
+        userMessage = "Free daily cloud sync quota reached. Your records are safe on this device.",
+        fixSuggestion = "Sync will resume automatically when the daily quota resets.",
+        isRetryable = true
+    )
+
+    object Network : SyncError(
+        code = "NETWORK",
+        userMessage = "No internet connection or cloud server is temporarily unreachable.",
+        fixSuggestion = "Check your internet connection. Queued changes will sync automatically once online.",
+        isRetryable = true
+    )
+
+    data class Conflict(val details: String = "") : SyncError(
+        code = "CONFLICT",
+        userMessage = if (details.isNotBlank()) {
+            "Record terms were edited on two devices at the same time ($details)."
+        } else {
+            "Record terms were edited on two devices at the same time."
+        },
+        fixSuggestion = "Open the conflicted record to review and save the final amount or due date.",
+        isRetryable = false
+    )
+
+    data class Unknown(val rawMessage: String = "") : SyncError(
+        code = "UNKNOWN",
+        userMessage = if (rawMessage.isNotBlank()) {
+            "Cloud sync encountered an unexpected error: $rawMessage"
+        } else {
+            "Cloud sync encountered an unexpected error."
+        },
+        fixSuggestion = "Tap 'Sync now' to retry. Your data remains safe locally.",
+        isRetryable = true
+    )
+
+    companion object {
+        fun fromCode(code: String?, details: String = ""): SyncError? = when (code?.uppercase()) {
+            null, "" -> null
+            "UNAUTHENTICATED" -> Unauthenticated
+            "EMAIL_NOT_VERIFIED" -> EmailNotVerified
+            "PERMISSION_DENIED" -> PermissionDenied
+            "RESOURCE_EXHAUSTED" -> ResourceExhausted
+            "NETWORK" -> Network
+            "CONFLICT" -> Conflict(details)
+            else -> Unknown(details)
+        }
+    }
+}
+
+class SyncTransportException(
+    val syncError: SyncError,
+    cause: Throwable? = null
+) : Exception(syncError.userMessage, cause)
+
+data class SyncDiagnosticsSnapshot(
+    val signedInUid: String?,
+    val email: String?,
+    val emailVerifiedClaim: Boolean,
+    val databaseId: String,
+    val isCloudSyncEnabled: Boolean,
+    val outboxPendingCount: Int,
+    val outboxTotalCount: Int,
+    val localOnlyBackfillCount: Int,
+    val lastSyncTimestampMs: Long,
+    val lastCursor: Long,
+    val lastError: SyncError?,
+    val lastErrorTimestampMs: Long,
+    val recentErrors: List<String> = emptyList()
+)
+

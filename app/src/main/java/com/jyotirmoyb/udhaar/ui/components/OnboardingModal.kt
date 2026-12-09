@@ -73,17 +73,29 @@ import com.jyotirmoyb.udhaar.ui.theme.PureWhite
 import com.jyotirmoyb.udhaar.ui.theme.SecondaryInkGrey
 import com.jyotirmoyb.udhaar.ui.theme.SubtleSurfaceGrey
 
+internal fun isValidOnboardingName(name: String): Boolean = name.trim().isNotEmpty()
+
+internal fun isValidOnboardingPhone(phoneNumber: String): Boolean {
+    val digitCount = phoneNumber.count { it.isDigit() }
+    return digitCount in 7..15
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingModal(
-    onFinish: (pin: String, upiId: String, name: String) -> Unit
+    initialName: String = "",
+    initialPhoneNumber: String = "",
+    onFinish: (pin: String, upiId: String, name: String, phoneNumber: String) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var step by remember { mutableIntStateOf(1) }
 
-    var payeeName by remember { mutableStateOf("") }
+    var payeeName by remember { mutableStateOf(initialName) }
+    var phoneNumber by remember { mutableStateOf(initialPhoneNumber) }
     var pin by remember { mutableStateOf("") }
     var upiId by remember { mutableStateOf("") }
+    var showNameError by remember { mutableStateOf(false) }
+    var showPhoneError by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = { /* Force completion of onboarding once */ },
@@ -168,7 +180,7 @@ fun OnboardingModal(
                 )
                 4 -> {
                     Text(
-                        text = stringResource(R.string.onboarding_setup_pin_title).uppercase(),
+                        text = stringResource(R.string.onboarding_setup_profile_title).uppercase(),
                         style = MaterialTheme.typography.titleLarge,
                         color = PureBlack,
                         fontWeight = FontWeight.Bold,
@@ -176,7 +188,7 @@ fun OnboardingModal(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.onboarding_setup_pin_desc),
+                        text = stringResource(R.string.onboarding_setup_profile_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = SecondaryInkGrey
                     )
@@ -185,10 +197,24 @@ fun OnboardingModal(
 
                     OutlinedTextField(
                         value = payeeName,
-                        onValueChange = { payeeName = it },
-                        label = { Text(stringResource(R.string.ui_str_your_name_or_business_name_321509)) },
+                        onValueChange = {
+                            payeeName = it
+                            if (showNameError && isValidOnboardingName(it)) {
+                                showNameError = false
+                            }
+                        },
+                        label = { Text(stringResource(R.string.onboarding_name_required_label)) },
                         placeholder = { Text(stringResource(R.string.ui_str_e_g_ramesh_kumar_e3ad8f)) },
                         singleLine = true,
+                        isError = showNameError,
+                        supportingText = if (showNameError) {
+                            {
+                                Text(
+                                    text = stringResource(R.string.onboarding_name_required_error),
+                                    modifier = Modifier.testTag("onboarding_name_error")
+                                )
+                            }
+                        } else null,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = PureBlack,
                             unfocusedBorderColor = BorderGrey
@@ -196,6 +222,41 @@ fun OnboardingModal(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("onboarding_name_input")
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    OutlinedTextField(
+                        value = phoneNumber,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { ch ->
+                                ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '(' || ch == ')'
+                            }.take(24)
+                            phoneNumber = filtered
+                            if (showPhoneError && isValidOnboardingPhone(filtered)) {
+                                showPhoneError = false
+                            }
+                        },
+                        label = { Text(stringResource(R.string.onboarding_phone_required_label)) },
+                        placeholder = { Text(stringResource(R.string.onboarding_phone_placeholder)) },
+                        singleLine = true,
+                        isError = showPhoneError,
+                        supportingText = if (showPhoneError) {
+                            {
+                                Text(
+                                    text = stringResource(R.string.onboarding_phone_required_error),
+                                    modifier = Modifier.testTag("onboarding_phone_error")
+                                )
+                            }
+                        } else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = PureBlack,
+                            unfocusedBorderColor = BorderGrey
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_phone_input")
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -281,7 +342,15 @@ fun OnboardingModal(
                     }
                 } else {
                     Button(
-                        onClick = { onFinish(pin, upiId, payeeName) },
+                        onClick = {
+                            val nameValid = isValidOnboardingName(payeeName)
+                            val phoneValid = isValidOnboardingPhone(phoneNumber)
+                            showNameError = !nameValid
+                            showPhoneError = !phoneValid
+                            if (nameValid && phoneValid) {
+                                onFinish(pin.trim(), upiId.trim(), payeeName.trim(), phoneNumber.trim())
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = PureBlack, contentColor = PureWhite),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),

@@ -251,14 +251,20 @@ test("A2. /users/{uid}/records/{id}: auth, allow-list, sizes, withinSize, types 
   // Oversized individual string (note > 1000 bytes) -> DENIED
   await assertFails(ref(ownerDb).set({ ...validRec, note: "N".repeat(1001) }));
 
-  // Aggregate withinSize(2048) breach (note=950 + notes=950 + overhead > 2048) -> DENIED
+  // Aggregate withinSize(3072) breach even when individual fields are within caps -> DENIED
   await assertFails(
     ref(ownerDb).set({
       ...validRec,
-      note: "A".repeat(950),
-      notes: "B".repeat(950),
-      partyName: "C".repeat(180),
-      hlc: "H".repeat(100),
+      note: "A".repeat(980),
+      notes: "B".repeat(980),
+      partyName: "C".repeat(190),
+      lenderName: "L".repeat(115),
+      borrowerName: "M".repeat(115),
+      contentHash: "H".repeat(120),
+      remoteId: "R".repeat(120),
+      partySyncId: "P".repeat(120),
+      hlc: "T".repeat(120),
+      deviceId: "D".repeat(120),
     })
   );
 
@@ -332,15 +338,23 @@ test("A3. /users/{uid}/people/{id}: auth, allow-list, sizes, types & rev monoton
   await assertFails(ref(ownerDb).set({ ...validPerson, name: "P".repeat(121) }));
   await assertFails(ref(ownerDb).set({ ...validPerson, note: "X".repeat(501) }));
 
-  // Aggregate withinSize(1536) breach -> DENIED
+  // Aggregate withinSize(2560) breach even when individual fields are within caps -> DENIED
   await assertFails(
     ref(ownerDb).set({
       ...validPerson,
-      note: "A".repeat(490),
-      notes: "B".repeat(490),
+      note: "A".repeat(495),
+      notes: "B".repeat(495),
+      tagOrNotes: "T".repeat(245),
       email: "c".repeat(240) + "@x.in",
-      upiId: "d".repeat(120),
-      displayName: "E".repeat(110),
+      upiId: "d".repeat(125),
+      displayName: "E".repeat(118),
+      name: "N".repeat(118),
+      linkedUserId: "U".repeat(125),
+      hlc: "H".repeat(125),
+      deviceId: "D".repeat(125),
+      id: "I".repeat(125),
+      personId: "P".repeat(125),
+      syncId: "S".repeat(125),
     })
   );
 
@@ -419,11 +433,13 @@ test("A4. /users/{uid}/events/{id}: create-only append-only log, schema checks, 
   await assertFails(ref(attackerDb).get());
   await assertFails(ref(unverifiedDb).get());
 
-  // Update and delete of events MUST ALWAYS FAIL (even for verified owner!)
+  // Update/overwrite of events MUST ALWAYS FAIL (append-only audit log);
+  // Attacker & unverified delete MUST FAIL; verified owner delete succeeds for Play account deletion
   await assertFails(ref(ownerDb).update({ note: "tampered" }));
   await assertFails(ref(ownerDb).set({ ...validEvent, note: "overwrite" }));
-  await assertFails(ref(ownerDb).delete());
   await assertFails(ref(attackerDb).delete());
+  await assertFails(ref(unverifiedDb).delete());
+  await assertSucceeds(ref(ownerDb).delete());
 });
 
 test("A5. /users/{uid}/plans/{id}: auth, allow-list, sizes, types & rev monotonicity", async () => {
@@ -1866,4 +1882,470 @@ test("D2. Regression: non-existent chat_threads/shared_records get() and creator
   await assertSucceeds(threadRef(ownerDb).collection("messages").doc("m_bob").get());
   await assertFails(threadRef(attackerDb).collection("messages").doc("m_alice").get());
 });
+
+test("D3. Cloud Sync v2 (schemaVersion 2): complete record, person, payment event & plan fields", async () => {
+  const ownerDb = getOwnerDb();
+  const now = Date.now();
+
+  // 1. Complete v2 record payload with TAKEN direction, NPR currency, compound interest, partySyncId, lender/borrower names
+  const recRef = ownerDb.collection("users").doc(OWNER_UID).collection("records").doc("rec_v2_1");
+  await assertSucceeds(
+    recRef.set({
+      id: "rec_v2_1",
+      recordId: "rec_v2_1",
+      syncId: "rec_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      partyId: "party_v2_1",
+      partySyncId: "party_v2_1",
+      partyName: "Sita Devi",
+      phoneNumber: "+9779812345678",
+      lenderName: "Sita Devi",
+      borrowerName: "Alice Owner",
+      direction: "TAKEN",
+      transactionType: "TAKEN",
+      currency: "NPR",
+      principalAmountPaise: 400000,
+      amountPaidPaise: 100000,
+      paymentMode: "ONLINE",
+      isInterestEnabled: true,
+      interestType: "COMPOUND",
+      interestRate: 15.5,
+      interestRatePeriod: "PER_YEAR",
+      compoundFrequency: "QUARTERLY",
+      startDateMs: now - 86400000,
+      dueDateMs: now + 86400000,
+      isSettled: false,
+      status: "PENDING",
+      verificationStatus: "UNVERIFIED",
+      note: "Invoice #42",
+      notes: "Invoice #42",
+      rev: 1,
+      hlc: `${now}:0:device_A`,
+      deviceId: "device_A",
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  // 2. Complete v2 person payload with isFavorite, preferredLanguage, quietHoursOverride
+  const personRef = ownerDb.collection("users").doc(OWNER_UID).collection("people").doc("party_v2_1");
+  await assertSucceeds(
+    personRef.set({
+      id: "party_v2_1",
+      personId: "party_v2_1",
+      syncId: "party_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      name: "Sita Devi",
+      displayName: "Sita Devi",
+      phoneNumber: "+9779812345678",
+      note: "Kathmandu buyer",
+      notes: "Kathmandu buyer",
+      isFavorite: true,
+      preferredLanguage: "hi",
+      quietHoursOverride: "DEFAULT",
+      rev: 1,
+      hlc: `${now}:1:device_A`,
+      deviceId: "device_A",
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  // 3. Complete v2 payment event payload with PARTY_ACCOUNT mode and PAYMENT_DELETED tombstone event
+  const evtRef = ownerDb.collection("users").doc(OWNER_UID).collection("events").doc("evt_v2_1");
+  await assertSucceeds(
+    evtRef.set({
+      id: "evt_v2_1",
+      eventId: "evt_v2_1",
+      syncId: "evt_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      recordId: "rec_v2_1",
+      transactionSyncId: "rec_v2_1",
+      eventType: "PAYMENT",
+      amountPaise: 100000,
+      paymentMode: "PARTY_ACCOUNT",
+      paidAtMs: now,
+      isAcknowledged: true,
+      acknowledgedBy: "Sita Devi",
+      acknowledgedAtMs: now,
+      note: "First bank transfer",
+      notes: "First bank transfer",
+      rev: 1,
+      hlc: `${now}:2:device_A`,
+      deviceId: "device_A",
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  const delEvtRef = ownerDb.collection("users").doc(OWNER_UID).collection("events").doc("evt_v2_1_del");
+  await assertSucceeds(
+    delEvtRef.set({
+      id: "evt_v2_1_del",
+      eventId: "evt_v2_1_del",
+      syncId: "evt_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      recordId: "rec_v2_1",
+      transactionSyncId: "rec_v2_1",
+      eventType: "PAYMENT_DELETED",
+      amountPaise: 100000,
+      paymentMode: "PARTY_ACCOUNT",
+      paidAtMs: now,
+      deletedAtMs: now + 100,
+      rev: 1,
+      hlc: `${now}:3:device_A`,
+      deviceId: "device_A",
+      createdAtMs: now,
+      updatedAtMs: now + 100,
+      schemaVersion: 2,
+    })
+  );
+
+  // 4. Complete v2 installment plan payload with installmentsJson
+  const planRef = ownerDb.collection("users").doc(OWNER_UID).collection("plans").doc("plan_v2_1");
+  await assertSucceeds(
+    planRef.set({
+      id: "plan_v2_1",
+      planId: "plan_v2_1",
+      syncId: "plan_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      recordId: "rec_v2_1",
+      transactionSyncId: "rec_v2_1",
+      frequency: "MONTHLY",
+      installmentCount: 4,
+      installmentAmountPaise: 100000,
+      totalAmountPaise: 400000,
+      startDateMs: now,
+      isActive: true,
+      status: "ACTIVE",
+      scheduleProposalStatus: "NONE",
+      proposedInstallmentsJson: "",
+      installmentsJson: JSON.stringify([
+        { syncId: "inst_1", installmentNumber: 1, dueDateMillis: now, amountDuePaise: 100000, amountPaidPaise: 100000, status: "PAID" },
+      ]),
+      rev: 1,
+      hlc: `${now}:4:device_A`,
+      deviceId: "device_A",
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+});
+
+test("F2. User profile phone/upiId, EVERY_2_WEEKS plans, and lenderPhone/borrowerPhone on guestLinks & shared_records", async () => {
+  const ownerDb = getOwnerDb();
+  const now = Date.now();
+
+  // 1. /users/{uid} with phoneNumber, contactPhone, and upiId
+  const userRef = ownerDb.collection("users").doc(OWNER_UID);
+  await assertSucceeds(
+    userRef.set({
+      uid: OWNER_UID,
+      ownerUid: OWNER_UID,
+      email: "owner@example.com",
+      displayName: "Ramesh Kumar",
+      phoneNumber: "+919876543210",
+      contactPhone: "+919876543210",
+      upiId: "ramesh@okhdfcbank",
+      currency: "INR",
+      defaultCurrency: "INR",
+      cloudSyncEnabled: true,
+      deviceId: "device_A",
+      rev: 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+  // Oversized upiId (> 128 chars) must be denied
+  await assertFails(
+    userRef.update({
+      upiId: "a".repeat(129),
+      rev: 2,
+      updatedAtMs: now + 10,
+    })
+  );
+
+  // 2. /users/{uid}/plans/{id} with EVERY_2_WEEKS frequency
+  const biweeklyPlanRef = ownerDb.collection("users").doc(OWNER_UID).collection("plans").doc("plan_2w_1");
+  await assertSucceeds(
+    biweeklyPlanRef.set({
+      id: "plan_2w_1",
+      planId: "plan_2w_1",
+      syncId: "plan_2w_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      recordId: "rec_1",
+      recordSyncId: "rec_1",
+      frequency: "EVERY_2_WEEKS",
+      installmentCount: 4,
+      installmentAmountPaise: 50000,
+      totalAmountPaise: 200000,
+      status: "ACTIVE",
+      rev: 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  // 3. /guestLinks/{linkId} with lenderPhone and borrowerPhone
+  const linkRef = ownerDb.collection("guestLinks").doc("a".repeat(64));
+  await assertSucceeds(
+    linkRef.set({
+      schemaVersion: 1,
+      ownerUid: OWNER_UID,
+      recordId: "rec_phone_1",
+      status: "ACTIVE",
+      createdAtMs: now,
+      updatedAtMs: now,
+      expiresAtMs: now + 7 * 86400000,
+      allowedActions: ["CONFIRM", "DISPUTE"],
+      lenderDisplayName: "Ramesh Kumar",
+      borrowerDisplayName: "Sita Devi",
+      lenderPhone: "+919876543210",
+      borrowerPhone: "+919123456789",
+      principalPaise: 100000,
+      paidPaise: 0,
+      payableAmountPaise: 100000,
+      verificationLevel: "PRIVATE_LINK",
+      allowScreenshotProof: true,
+      counterpartyRole: "BORROWER",
+      currency: "INR",
+    })
+  );
+  // Oversized phone (> 32 chars) on guestLink must fail
+  await assertFails(
+    ownerDb.collection("guestLinks").doc("b".repeat(64)).set({
+      schemaVersion: 1,
+      ownerUid: OWNER_UID,
+      recordId: "rec_phone_2",
+      status: "ACTIVE",
+      createdAtMs: now,
+      updatedAtMs: now,
+      expiresAtMs: now + 7 * 86400000,
+      lenderDisplayName: "Ramesh Kumar",
+      borrowerDisplayName: "Sita Devi",
+      lenderPhone: "9".repeat(33),
+      payableAmountPaise: 100000,
+    })
+  );
+
+  // 4. /shared_records/{remoteId} with lenderPhone & borrowerPhone on create and update
+  const srRef = ownerDb.collection("shared_records").doc("rec_phone_shared_1");
+  await assertSucceeds(
+    srRef.set({
+      remoteId: "rec_phone_shared_1",
+      creatorUid: OWNER_UID,
+      counterpartyUid: "",
+      participantUids: [OWNER_UID],
+      lenderName: "Ramesh Kumar",
+      borrowerName: "Sita Devi",
+      lenderPhone: "+919876543210",
+      borrowerPhone: "+919123456789",
+      creatorRole: "GIVEN",
+      currency: "INR",
+      principalAmount: 1000,
+      amountPaid: 0,
+      paymentMode: "UPI",
+      isInterestEnabled: false,
+      interestType: "SIMPLE",
+      interestRate: 0,
+      interestRatePeriod: "PER_ANNUM",
+      compoundFrequency: "YEARLY",
+      startDateMillis: now,
+      expiryDateMillis: -1,
+      contentHash: "h".repeat(64),
+      verificationStatus: "PENDING",
+      verifiedAtMillis: -1,
+      disputeReason: "",
+      encryptedNotes: "",
+      attachmentRefs: [],
+      isSettled: false,
+      createdAt: new Date(now - 5000),
+      updatedAt: new Date(now - 5000),
+    })
+  );
+  await assertSucceeds(
+    srRef.update({
+      lenderPhone: "+919876543211",
+      borrowerPhone: "+919123456780",
+      updatedAt: new Date(now - 1000),
+    })
+  );
+});
+
+test("F3. Failure protection: multi-byte Unicode records, legacy rev recovery, extended shared_records enums & guest link updates", async () => {
+  const ownerDb = getOwnerDb();
+  const guestDb = getVerifiedGuestDb();
+  const now = Date.now();
+
+  // 1. Multi-byte Hindi/Bengali record with dueDateMs = -1 and full fields -> OK
+  const unicodeRecRef = ownerDb.collection("users").doc(OWNER_UID).collection("records").doc("rec_unicode_1");
+  await assertSucceeds(
+    unicodeRecRef.set({
+      id: "rec_unicode_1",
+      recordId: "rec_unicode_1",
+      syncId: "rec_unicode_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      partyId: "per_unicode_1",
+      partySyncId: "per_unicode_1",
+      partyName: "रमेश कुमार शर्मा",
+      phoneNumber: "+919876543210",
+      lenderName: "ज्योतिर्मय बर्मन",
+      borrowerName: "रमेश कुमार शर्मा",
+      principalAmountPaise: 250000,
+      amountPaise: 250000,
+      amountPaidPaise: 50000,
+      remainingAmountPaise: 200000,
+      currency: "INR",
+      direction: "GIVEN",
+      transactionType: "GIVEN",
+      paymentMode: "UPI",
+      isInterestEnabled: false,
+      interestType: "NONE",
+      interestRate: 0,
+      interestRatePeriod: "PER_YEAR",
+      compoundFrequency: "HALF_YEARLY",
+      status: "PARTIALLY_PAID",
+      verificationStatus: "LOCAL_ONLY",
+      note: "दुकान के सामान का उधार खाता। ".repeat(10),
+      dueDateMs: -1,
+      startDateMs: now,
+      isSettled: false,
+      isDeleted: false,
+      hlc: `${now}:0:device_A`,
+      deviceId: "device_A",
+      rev: 1,
+      clientRev: 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  // 2. Legacy document without `rev` field can be recovered with rev == 1 on update
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(OWNER_UID).collection("records").doc("rec_legacy_norev").set({
+      id: "rec_legacy_norev",
+      recordId: "rec_legacy_norev",
+      ownerUid: OWNER_UID,
+      partyName: "Legacy Contact",
+      principalAmountPaise: 10000,
+      updatedAtMs: now - 1000,
+    });
+  });
+  const legacyRef = ownerDb.collection("users").doc(OWNER_UID).collection("records").doc("rec_legacy_norev");
+  await assertFails(legacyRef.update({ rev: 2, updatedAtMs: now }));
+  await assertSucceeds(legacyRef.update({ rev: 1, updatedAtMs: now }));
+  await assertSucceeds(legacyRef.update({ rev: 2, updatedAtMs: now + 10 }));
+
+  // 3. shared_records & partial_payments with CHEQUE/OTHER/NONE/PER_YEAR/HALF_YEARLY
+  const srRef = ownerDb.collection("shared_records").doc("rec_enum_ext_1");
+  await assertSucceeds(
+    srRef.set(
+      buildValidSharedRecord({
+        remoteId: "rec_enum_ext_1",
+        paymentMode: "CHEQUE",
+        interestType: "NONE",
+        interestRatePeriod: "PER_YEAR",
+        compoundFrequency: "HALF_YEARLY",
+      })
+    )
+  );
+  await assertSucceeds(
+    srRef.collection("partial_payments").doc("pay_other_1").set({
+      paymentId: "pay_other_1",
+      remoteId: "rec_enum_ext_1",
+      recordedByUid: OWNER_UID,
+      recordedByName: "Alice",
+      participantUids: [OWNER_UID],
+      amount: 500,
+      paymentMode: "OTHER",
+      paidAtMillis: now,
+      encryptedNote: "",
+      isAcknowledged: true,
+      acknowledgedByUid: OWNER_UID,
+      acknowledgedAtMillis: now,
+      createdAt: new Date(now - 2000),
+      updatedAt: new Date(now - 2000),
+    })
+  );
+
+  // 4. guestLinks update phone/UPI/note, PROPOSE_DATE timezone grace, CLAIM_PAYMENT ONLINE & image/png proof
+  const glRef = ownerDb.collection("guestLinks").doc("link_ext_1");
+  await assertSucceeds(
+    glRef.set({
+      schemaVersion: 1,
+      ownerUid: OWNER_UID,
+      recordId: "rec_ext_1",
+      status: "ACTIVE",
+      createdAtMs: now,
+      updatedAtMs: now,
+      expiresAtMs: now + 86400000,
+      allowedActions: ["PROPOSE_DATE", "CLAIM_PAYMENT"],
+      payableAmountPaise: 50000,
+      verificationLevel: "PRIVATE_LINK",
+    })
+  );
+  await assertSucceeds(
+    glRef.update({
+      lenderPhone: "+919876543210",
+      borrowerPhone: "+919111122222",
+      lenderUpiId: "alice@okaxis",
+      note: "Updated contact details",
+      updatedAtMs: now + 50,
+    })
+  );
+  await assertSucceeds(
+    guestDb.collection("guestLinks").doc("link_ext_1").collection("actions").doc("PROPOSE_DATE").set({
+      schemaVersion: 1,
+      actionType: "PROPOSE_DATE",
+      guestUid: GUEST_GOOGLE_UID,
+      status: "PENDING",
+      createdAtMs: now,
+      proposedDateMs: now - 3600000, // within 24h timezone grace window for today
+      reason: "Paying later today",
+    })
+  );
+  await assertSucceeds(
+    guestDb.collection("guestLinks").doc("link_ext_1").collection("actions").doc("CLAIM_PAYMENT").set({
+      schemaVersion: 1,
+      actionType: "CLAIM_PAYMENT",
+      guestUid: GUEST_GOOGLE_UID,
+      status: "PENDING",
+      createdAtMs: now,
+      amountPaise: 25000,
+      paymentMode: "ONLINE",
+      referenceNumber: "NEFT12345",
+      hasProof: true,
+    })
+  );
+  await assertSucceeds(
+    guestDb
+      .collection("guestLinks")
+      .doc("link_ext_1")
+      .collection("actions")
+      .doc("CLAIM_PAYMENT")
+      .collection("proof")
+      .doc("image")
+      .set({
+        mime: "image/png",
+        dataB64: "iVBORw0KGgo=",
+      })
+  );
+});
+
+
+
 

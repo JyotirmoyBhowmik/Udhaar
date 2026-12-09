@@ -100,21 +100,23 @@ fun ShareMyPaymentDetailsSheet(
     }
 
     val shareText = remember(settings, profileLink, targetParty, myName) {
+        val myPhone = settings.phoneNumber.trim()
         buildString {
             append("*Udhaar Payment Details*\n")
             if (targetParty != null) {
-                append("Namaste ${targetParty.name},\n\n")
+                val targetPhoneSuffix = if (targetParty.phoneNumber.isNotBlank()) " (${targetParty.phoneNumber.trim()})" else ""
+                append("Namaste ${targetParty.name}$targetPhoneSuffix,\n\n")
             } else {
                 append("Namaste,\n\n")
             }
             append("• Name: *$myName*\n")
-            if (settings.phoneNumber.isNotBlank()) {
-                append("• Phone: ${InterestCalculator.maskPhoneNumber(settings.phoneNumber)}\n")
+            if (myPhone.isNotBlank()) {
+                append("• Phone: $myPhone\n")
             }
             if (settings.upiId.isNotBlank()) {
-                append("• UPI ID: `${InterestCalculator.maskUpiId(settings.upiId)}`\n")
+                append("• UPI ID: `${settings.upiId.trim()}`\n")
             }
-            append("\n👇 *Tap link to save UPI ID in Udhaar:*\n")
+            append("\n👇 *Tap link to save contact & UPI ID in Udhaar:*\n")
             append(profileLink)
         }
     }
@@ -354,17 +356,29 @@ fun RequestPartyPaymentDetailsSheet(
     var pastedProfileLink by remember { mutableStateOf("") }
     val myName = settings.payeeName.ifBlank { stringResource(R.string.udhaar_default_user_name) }
 
-    val requestLink = "https://udhaar.jyotirmoyb.com/u/request-upi?from=${Uri.encode(myName)}&party=${Uri.encode(party.name)}"
+    val myPhone = settings.phoneNumber.trim()
+    val requestLink = buildString {
+        append("https://udhaar.jyotirmoyb.com/u/request-upi?from=${Uri.encode(myName)}&party=${Uri.encode(party.name)}")
+        if (myPhone.isNotBlank()) {
+            append("&phone=${Uri.encode(myPhone)}")
+        }
+    }
     val qrBitmap = remember(requestLink) {
         UpiQrGenerator.generateQrBitmap(requestLink, sizePx = 500)
     }
 
-    val requestMessage = remember(party, myName) {
+    val requestMessage = remember(party, myName, myPhone, requestLink) {
         buildString {
             append("*Udhaar Payment Details Request*\n")
             append("Namaste ${party.name},\n\n")
-            append("*$myName* requested your UPI ID on Udhaar for quick settlement.\n\n")
-            append("👇 *Tap to share your UPI ID or reply here:*\n")
+            append("*$myName* requested your UPI ID on Udhaar for quick settlement.\n")
+            if (myPhone.isNotBlank()) {
+                append("• From: *$myName* ($myPhone)\n")
+            }
+            if (party.phoneNumber.isNotBlank()) {
+                append("• Contact: *${party.name}* (${party.phoneNumber.trim()})\n")
+            }
+            append("\n👇 *Tap to share your UPI ID or reply here:*\n")
             append(requestLink)
         }
     }

@@ -56,6 +56,10 @@ internal fun AccountSignedInPanel(
     isEmailVerified: Boolean,
     isCloudSyncEnabled: Boolean,
     lastSyncTime: Long,
+    waitingSyncCount: Int = 0,
+    localOnlyPreviewCount: Int = 0,
+    lastSyncErrorMessage: String? = null,
+    lastSyncErrorFix: String? = null,
     showReauthPanel: Boolean,
     reauthPasswordInput: String,
     isReauthenticated: Boolean,
@@ -66,6 +70,7 @@ internal fun AccountSignedInPanel(
     onRefreshVerification: () -> Unit,
     onToggleCloudSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    onOpenSyncDiagnostics: () -> Unit = {},
     onOpenReauthPanel: () -> Unit,
     onReauthPasswordChange: (String) -> Unit,
     onConfirmPasswordReauth: () -> Unit,
@@ -97,6 +102,10 @@ internal fun AccountSignedInPanel(
             isEmailVerified = isEmailVerified,
             isCloudSyncEnabled = isCloudSyncEnabled,
             lastSyncTime = lastSyncTime,
+            waitingSyncCount = waitingSyncCount,
+            localOnlyPreviewCount = localOnlyPreviewCount,
+            lastSyncErrorMessage = lastSyncErrorMessage,
+            lastSyncErrorFix = lastSyncErrorFix,
             isLoading = isLoading,
             onToggleCloudSync = onToggleCloudSync
         )
@@ -112,8 +121,30 @@ internal fun AccountSignedInPanel(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.account_sync_now))
+                val totalToUpload = waitingSyncCount + localOnlyPreviewCount
+                Text(
+                    if (totalToUpload > 0) {
+                        stringResource(
+                            R.string.account_sync_now_waiting_fmt,
+                            stringResource(R.string.account_sync_now),
+                            totalToUpload
+                        )
+                    } else {
+                        stringResource(R.string.account_sync_now)
+                    }
+                )
             }
+        }
+
+        OutlinedButton(
+            onClick = onOpenSyncDiagnostics,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("btn_sync_diagnostics"),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text(stringResource(R.string.sync_diagnostics_title))
         }
 
         AccountReauthSection(
@@ -331,6 +362,10 @@ private fun CloudSyncStatusCard(
     isEmailVerified: Boolean,
     isCloudSyncEnabled: Boolean,
     lastSyncTime: Long,
+    waitingSyncCount: Int = 0,
+    localOnlyPreviewCount: Int = 0,
+    lastSyncErrorMessage: String? = null,
+    lastSyncErrorFix: String? = null,
     isLoading: Boolean,
     onToggleCloudSync: (Boolean) -> Unit
 ) {
@@ -339,56 +374,112 @@ private fun CloudSyncStatusCard(
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.account_sync_status_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Text(
-                    text = if (!isEmailVerified) {
-                        stringResource(R.string.account_verify_first_hint)
-                    } else {
-                        stringResource(R.string.account_sync_status_on)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (lastSyncTime > 0L && isEmailVerified) {
-                    val fmt = remember(lastSyncTime) {
-                        SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(lastSyncTime))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = stringResource(R.string.account_sync_status_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Text(
-                        text = stringResource(R.string.account_last_synced_fmt, fmt),
+                        text = if (!isEmailVerified) {
+                            stringResource(R.string.account_verify_first_hint)
+                        } else {
+                            stringResource(R.string.account_sync_status_on)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (lastSyncTime > 0L && isEmailVerified) {
+                        val fmt = remember(lastSyncTime) {
+                            SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(lastSyncTime))
+                        }
+                        Text(
+                            text = stringResource(R.string.account_last_synced_fmt, fmt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("sync_last_synced_text")
+                        )
+                    }
+                    val totalWaiting = waitingSyncCount + localOnlyPreviewCount
+                    Text(
+                        text = if (isCloudSyncEnabled) {
+                            stringResource(
+                                R.string.account_sync_waiting_detail_fmt,
+                                totalWaiting,
+                                waitingSyncCount,
+                                localOnlyPreviewCount
+                            )
+                        } else {
+                            stringResource(
+                                R.string.account_sync_preview_local_fmt,
+                                totalWaiting
+                            )
+                        },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("sync_waiting_count_text")
                     )
                 }
+                Switch(
+                    checked = isCloudSyncEnabled && isEmailVerified,
+                    enabled = isEmailVerified && !isLoading,
+                    onCheckedChange = onToggleCloudSync,
+                    modifier = Modifier.testTag("switch_cloud_sync")
+                )
             }
-            Switch(
-                checked = isCloudSyncEnabled && isEmailVerified,
-                enabled = isEmailVerified && !isLoading,
-                onCheckedChange = onToggleCloudSync,
-                modifier = Modifier.testTag("switch_cloud_sync")
-            )
+
+            if (!lastSyncErrorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sync_error_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = lastSyncErrorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.testTag("sync_error_message_text")
+                        )
+                        if (!lastSyncErrorFix.isNullOrBlank()) {
+                            Text(
+                                text = stringResource(R.string.account_sync_how_to_fix_fmt, lastSyncErrorFix),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.testTag("sync_error_fix_text")
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -404,7 +495,8 @@ private fun AccountReauthSection(
     onReauthPasswordChange: (String) -> Unit,
     onConfirmPasswordReauth: () -> Unit,
     onReauthWithGoogle: () -> Unit,
-    onCancelReauth: () -> Unit
+    onCancelReauth: () -> Unit,
+    emailPasswordAuthEnabled: Boolean = EMAIL_PASSWORD_AUTH_ENABLED
 ) {
     if (!showReauthPanel) {
         OutlinedButton(
@@ -442,38 +534,54 @@ private fun AccountReauthSection(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                OutlinedTextField(
-                    value = reauthPasswordInput,
-                    onValueChange = onReauthPasswordChange,
-                    label = { Text(stringResource(R.string.account_current_password_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("reauth_password_input")
-                )
+                if (emailPasswordAuthEnabled) {
+                    OutlinedTextField(
+                        value = reauthPasswordInput,
+                        onValueChange = onReauthPasswordChange,
+                        label = { Text(stringResource(R.string.account_current_password_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reauth_password_input")
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onConfirmPasswordReauth,
-                        enabled = !isLoading && reauthPasswordInput.isNotEmpty(),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_confirm_reauth")
-                    ) {
-                        Text(stringResource(R.string.account_verify_password_btn))
-                    }
-                    OutlinedButton(
-                        onClick = onReauthWithGoogle,
-                        enabled = !isLoading,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_reauth_google")
-                    ) {
-                        Text(stringResource(R.string.account_reauth_google_btn))
+                    if (emailPasswordAuthEnabled) {
+                        Button(
+                            onClick = onConfirmPasswordReauth,
+                            enabled = !isLoading && reauthPasswordInput.isNotEmpty(),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_confirm_reauth")
+                        ) {
+                            Text(stringResource(R.string.account_verify_password_btn))
+                        }
+                        OutlinedButton(
+                            onClick = onReauthWithGoogle,
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_reauth_google")
+                        ) {
+                            Text(stringResource(R.string.account_reauth_google_btn))
+                        }
+                    } else {
+                        Button(
+                            onClick = onReauthWithGoogle,
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_reauth_google")
+                        ) {
+                            GoogleGMarkBadge()
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.account_reauth_google_btn))
+                        }
                     }
                     TextButton(
                         onClick = onCancelReauth,

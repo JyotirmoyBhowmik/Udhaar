@@ -20,11 +20,14 @@ import com.jyotirmoyb.udhaar.data.getParsedPaymentClaim
 import com.jyotirmoyb.udhaar.di.FirebaseModule
 import com.jyotirmoyb.udhaar.notification.ReminderScheduler
 import com.jyotirmoyb.udhaar.sync.GuestActionPollingWorker
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.AttachmentManager
 import com.jyotirmoyb.udhaar.util.AuditTrailHelper
 import com.jyotirmoyb.udhaar.util.InterestCalculator
 import com.jyotirmoyb.udhaar.util.SafeLogger
+import com.google.firebase.firestore.FirebaseFirestoreException
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
@@ -44,7 +47,8 @@ open class GuestWebRepository @Inject constructor(
     private val guestWebCloudRepository: GuestWebCloudRepository,
     @ApplicationContext private val context: Context?,
     private val syncOutboxDao: SyncOutboxDao? = null,
-    private val firestoreInstance: com.google.firebase.firestore.FirebaseFirestore? = null
+    private val firestoreInstance: com.google.firebase.firestore.FirebaseFirestore? = null,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     protected open fun getFirestore(): com.google.firebase.firestore.FirebaseFirestore? =
         firestoreInstance ?: FirebaseModule.getFirestore(context)
@@ -85,22 +89,27 @@ open class GuestWebRepository @Inject constructor(
             )
         }
 
-        // Ensure remoteId and canonical names/hash are saved locally
-        val preparedTx = if (tx.remoteId != remoteId || tx.contentHash != computedHash) {
+        val partyPhone = tx.phoneNumber.ifBlank {
+            tx.partyId?.let { dao.getPartyById(it)?.phoneNumber }.orEmpty()
+        }.trim()
+
+        // Ensure remoteId and canonical names/hash/phone are saved locally
+        val preparedTx = if (tx.remoteId != remoteId || tx.contentHash != computedHash || tx.phoneNumber != partyPhone) {
             val updated = tx.copy(
                 remoteId = remoteId,
+                phoneNumber = partyPhone,
                 lenderName = lenderName,
                 borrowerName = borrowerName,
                 contentHash = computedHash
             )
-            dao.updateTransaction(updated)
+            syncEnqueuer.updateRecordAtomic(updated)
             updated
         } else tx
 
         val result = guestWebCloudRepository.createGuestWebLink(
             recordId = remoteId,
             counterpartyRole = role,
-            intendedPhone = preparedTx.phoneNumber,
+            intendedPhone = partyPhone,
             expiryDays = expiryDays,
             trustLevelRequired = trustLevelRequired,
             allowedActions = allowedActions,
@@ -133,7 +142,7 @@ open class GuestWebRepository @Inject constructor(
                 shareToken = if (result.secret.isNotBlank()) result.secret else preparedTx.shareToken,
                 verificationStatus = nextStatus
             )
-            dao.updateTransaction(updatedTx)
+            syncEnqueuer.updateRecordAtomic(updatedTx)
 
             syncWebLinkSharedRecordBestEffort(
                 settings = settings,
@@ -167,7 +176,7 @@ open class GuestWebRepository @Inject constructor(
 
         if (ok) {
             val updatedTx = tx.copy(webLinkStatus = "REVOKED")
-            dao.updateTransaction(updatedTx)
+            syncEnqueuer.updateRecordAtomic(updatedTx)
 
             val settings = settingsRepository.userSettings.first()
             AuditTrailHelper.appendLocalAuditEvent(
@@ -229,8 +238,8 @@ open class GuestWebRepository @Inject constructor(
             eventTimeMillis = System.currentTimeMillis()
         )
 
-        // ONE Room @Transaction: inserts payment, recomputes paidPaise, updates transaction, writes audit entry
-        val insertedPaymentId = dao.applyGuestPaymentClaimAtomic(
+        // ONE Room @Transaction: inserts payment, recomputes paidPaise, updates transaction, writes audit entry + outbox mutations
+        val insertedPaymentId = syncEnqueuer.applyGuestPaymentClaimAndEnqueueOutbox(
             transactionId = transactionId,
             payment = payment,
             proofAttachmentId = proofAttachment?.id,
@@ -254,76 +263,51 @@ open class GuestWebRepository @Inject constructor(
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        firestore.collection("guestLinks").document(linkId)
-                            .collection("actions").document(remoteActionId)
-                            .update(
-                                mapOf(
-                                    "status" to "ACCEPTED",
-                                    "reviewedAtMs" to System.currentTimeMillis()
-                                )
-                            ).await()
-
-                        firestore.collection("guestLinks").document(linkId)
-                            .update(
-                                mapOf(
-                                    "paidPaise" to totalPaidPaise,
-                                    "payableAmountPaise" to payablePaise,
-                                    "updatedAtMs" to System.currentTimeMillis()
-                                )
-                            ).await()
-
-                        // Cleanup: delete action doc (and proof) so guest can submit again and quota stays low
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(remoteActionId)
-                                .collection("proof").document("image")
-                                .delete().await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(remoteActionId)
-                                .delete().await()
-                        }
-                        cloudUpdateSuccess = true
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = remoteActionId,
+                            updates = mapOf(
+                                "status" to "ACCEPTED",
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        updateLinkDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            updates = mapOf(
+                                "paidPaise" to totalPaidPaise,
+                                "payableAmountPaise" to payablePaise,
+                                "updatedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, remoteActionId, deleteProof = true)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on payment accept. Queuing outbox sync.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on accept: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "ACCEPT_PAYMENT_FAILED", e, mapOf("linkId" to linkId, "actionId" to remoteActionId))
+                    logGuestActionSyncFailure("ACCEPT_PAYMENT", linkId, remoteActionId, e)
                 }
             }
         }
 
         if (!cloudUpdateSuccess && linkId.isNotBlank()) {
-            // Keep local "pendingCloudSync" flag and retry with WorkManager
-            val outbox = syncOutboxDao ?: context?.let {
-                runCatching { UdhaarDatabase.getInstance(it).syncOutboxDao() }.getOrNull()
-            }
-            if (outbox != null) {
-                outbox.enqueue(
-                    SyncOutboxEntity(
-                        entity = "guest_action_sync",
-                        syncId = "$linkId/$remoteActionId",
-                        op = "ACCEPT_PAYMENT",
-                        payloadJson = JSONObject().apply {
-                            put("linkId", linkId)
-                            put("actionId", remoteActionId)
-                            put("paidPaise", totalPaidPaise)
-                            put("payableAmountPaise", payablePaise)
-                        }.toString(),
-                        idempotencyKey = uniqueKey,
-                        status = "PENDING"
-                    )
-                )
-                context?.let { ctx ->
-                    GuestActionPollingWorker.enqueueImmediate(ctx)
-                }
-            }
+            enqueueGuestActionOutbox(
+                op = "ACCEPT_PAYMENT",
+                linkId = linkId,
+                actionId = remoteActionId,
+                syncId = "$linkId/$remoteActionId",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", remoteActionId)
+                    put("paidPaise", totalPaidPaise)
+                    put("payableAmountPaise", payablePaise)
+                },
+                idempotencyKey = uniqueKey
+            )
         }
 
         return true
@@ -340,49 +324,59 @@ open class GuestWebRepository @Inject constructor(
             verifiedAtMillis = System.currentTimeMillis(),
             lastGuestAction = "CONFIRMED"
         )
-        dao.updateTransaction(updatedTx)
-
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
-            eventType = AuditEventType.CONFIRMED,
-            actorUserId = settings.cloudUserId,
-            actorName = tx.partyName.ifBlank { "Guest" },
-            summaryText = ackLabel
+        syncEnqueuer.updateTransactionAndEnqueueOutbox(
+            transaction = updatedTx,
+            auditEntry = com.jyotirmoyb.udhaar.data.AuditTrailEntry(
+                transactionId = tx.id,
+                eventType = AuditEventType.CONFIRMED,
+                actorUserId = settings.cloudUserId,
+                actorName = tx.partyName.ifBlank { "Guest" },
+                summaryText = ackLabel,
+                contentHashSnapshot = updatedTx.contentHash,
+                isAcknowledged = true
+            )
         )
 
         val linkId = if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
+        val actionId = "CONFIRM"
+        var cloudUpdateSuccess = false
         if (linkId.isNotBlank()) {
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("CONFIRM")
-                                .update(
-                                    mapOf(
-                                        "status" to "ACCEPTED",
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("CONFIRM")
-                                .delete().await()
-                        }
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = actionId,
+                            updates = mapOf(
+                                "status" to "ACCEPTED",
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, actionId, deleteProof = false)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on confirm.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on confirm: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "ACCEPT_CONFIRM_FAILED", e, mapOf("linkId" to linkId))
+                    logGuestActionSyncFailure("ACCEPT_CONFIRM", linkId, actionId, e)
                 }
             }
+        }
+        if (!cloudUpdateSuccess && linkId.isNotBlank()) {
+            enqueueGuestActionOutbox(
+                op = "ACCEPT_CONFIRM",
+                linkId = linkId,
+                actionId = actionId,
+                syncId = "$linkId/$actionId/ACCEPT_CONFIRM",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", actionId)
+                },
+                idempotencyKey = "accept_confirm_${tx.id}_${updatedTx.verifiedAtMillis ?: System.currentTimeMillis()}"
+            )
         }
         return true
     }
@@ -391,20 +385,23 @@ open class GuestWebRepository @Inject constructor(
         val tx = dao.getTransactionById(transactionId) ?: return false
         val claim = tx.getParsedPaymentClaim()
         val settings = settingsRepository.userSettings.first()
+        val cleanReason = reason.trim().ifBlank { "Not received" }.take(300)
 
         val updatedTx = tx.copy(
             pendingPaymentClaim = "",
             lastGuestAction = "PAYMENT_REJECTED"
         )
-        dao.updateTransaction(updatedTx)
-
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
-            eventType = AuditEventType.DISPUTED,
-            actorUserId = settings.cloudUserId,
-            actorName = settingsRepository.resolveSelfDisplayName(settings),
-            summaryText = "Payment claim marked not received (${reason.ifBlank { "No funds received" }})"
+        syncEnqueuer.updateTransactionAndEnqueueOutbox(
+            transaction = updatedTx,
+            auditEntry = com.jyotirmoyb.udhaar.data.AuditTrailEntry(
+                transactionId = tx.id,
+                eventType = AuditEventType.DISPUTED,
+                actorUserId = settings.cloudUserId,
+                actorName = settingsRepository.resolveSelfDisplayName(settings),
+                summaryText = "Payment claim marked not received (${reason.ifBlank { "No funds received" }})",
+                contentHashSnapshot = updatedTx.contentHash,
+                isAcknowledged = true
+            )
         )
 
         val linkId = claim?.linkId?.ifBlank {
@@ -412,44 +409,46 @@ open class GuestWebRepository @Inject constructor(
         } ?: if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
         val actionId = claim?.actionId?.ifBlank { "CLAIM_PAYMENT" } ?: "CLAIM_PAYMENT"
 
+        var cloudUpdateSuccess = false
         if (linkId.isNotBlank()) {
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .update(
-                                    mapOf(
-                                        "status" to "REJECTED",
-                                        "rejectReason" to reason.ifBlank { "Not received" },
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .collection("proof").document("image")
-                                .delete().await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document(actionId)
-                                .delete().await()
-                        }
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = actionId,
+                            updates = mapOf(
+                                "status" to "REJECTED",
+                                "rejectReason" to cleanReason,
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, actionId, deleteProof = true)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on reject claim.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on reject: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "REJECT_CLAIM_FAILED", e, mapOf("linkId" to linkId, "actionId" to actionId))
+                    logGuestActionSyncFailure("REJECT_PAYMENT", linkId, actionId, e)
                 }
             }
+        }
+        if (!cloudUpdateSuccess && linkId.isNotBlank()) {
+            enqueueGuestActionOutbox(
+                op = "REJECT_PAYMENT",
+                linkId = linkId,
+                actionId = actionId,
+                syncId = "$linkId/$actionId/REJECT_PAYMENT",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", actionId)
+                    put("reason", cleanReason)
+                },
+                idempotencyKey = "reject_payment_${tx.id}_${actionId}_${System.currentTimeMillis()}"
+            )
         }
         return true
     }
@@ -467,61 +466,72 @@ open class GuestWebRepository @Inject constructor(
             pendingDateProposal = "",
             lastGuestAction = "DATE_ACCEPTED"
         )
-        dao.updateTransaction(updatedTx)
-
-        context?.let { ctx ->
-            ReminderScheduler.scheduleReminder(ctx, updatedTx)
-        }
-
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
-            eventType = AuditEventType.EXTENSION_ACCEPTED,
-            actorUserId = settings.cloudUserId,
-            actorName = settingsRepository.resolveSelfDisplayName(settings),
-            summaryText = "Proposed return date accepted (new due date: ${InterestCalculator.formatDate(newDueDate)})"
+        val persistedTx = syncEnqueuer.updateTransactionAndEnqueueOutbox(
+            transaction = updatedTx,
+            auditEntry = com.jyotirmoyb.udhaar.data.AuditTrailEntry(
+                transactionId = tx.id,
+                eventType = AuditEventType.EXTENSION_ACCEPTED,
+                actorUserId = settings.cloudUserId,
+                actorName = settingsRepository.resolveSelfDisplayName(settings),
+                summaryText = "Proposed return date accepted (new due date: ${InterestCalculator.formatDate(newDueDate)})",
+                contentHashSnapshot = updatedTx.contentHash,
+                isAcknowledged = true
+            )
         )
 
+        context?.let { ctx ->
+            ReminderScheduler.scheduleReminder(ctx, persistedTx)
+        }
+
         val linkId = if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
+        val actionId = "PROPOSE_DATE"
+        var cloudUpdateSuccess = false
         if (linkId.isNotBlank()) {
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId).update(
-                                mapOf(
-                                    "dueDateMs" to newDueDate,
-                                    "updatedAtMs" to System.currentTimeMillis()
-                                )
-                            ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("PROPOSE_DATE")
-                                .update(
-                                    mapOf(
-                                        "status" to "ACCEPTED",
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("PROPOSE_DATE")
-                                .delete().await()
-                        }
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateLinkDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            updates = mapOf(
+                                "dueDateMs" to newDueDate,
+                                "updatedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = actionId,
+                            updates = mapOf(
+                                "status" to "ACCEPTED",
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, actionId, deleteProof = false)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on acceptDateProposal.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on acceptDateProposal: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "ACCEPT_DATE_FAILED", e, mapOf("linkId" to linkId))
+                    logGuestActionSyncFailure("ACCEPT_DATE", linkId, actionId, e)
                 }
             }
+        }
+        if (!cloudUpdateSuccess && linkId.isNotBlank()) {
+            enqueueGuestActionOutbox(
+                op = "ACCEPT_DATE",
+                linkId = linkId,
+                actionId = actionId,
+                syncId = "$linkId/$actionId/ACCEPT_DATE",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", actionId)
+                    put("dueDateMs", newDueDate)
+                },
+                idempotencyKey = "accept_date_${tx.id}_$newDueDate"
+            )
         }
         return true
     }
@@ -534,55 +544,67 @@ open class GuestWebRepository @Inject constructor(
             pendingDateProposal = "",
             lastGuestAction = "DATE_DECLINED"
         )
-        dao.updateTransaction(updatedTx)
-
         val cleanReason = reason.trim().take(300)
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
-            eventType = AuditEventType.EXTENSION_DECLINED,
-            actorUserId = settings.cloudUserId,
-            actorName = settingsRepository.resolveSelfDisplayName(settings),
-            summaryText = if (cleanReason.isNotBlank()) {
-                "Proposed return date declined ($cleanReason)"
-            } else {
-                "Proposed return date declined"
-            }
+        syncEnqueuer.updateTransactionAndEnqueueOutbox(
+            transaction = updatedTx,
+            auditEntry = com.jyotirmoyb.udhaar.data.AuditTrailEntry(
+                transactionId = tx.id,
+                eventType = AuditEventType.EXTENSION_DECLINED,
+                actorUserId = settings.cloudUserId,
+                actorName = settingsRepository.resolveSelfDisplayName(settings),
+                summaryText = if (cleanReason.isNotBlank()) {
+                    "Proposed return date declined ($cleanReason)"
+                } else {
+                    "Proposed return date declined"
+                },
+                contentHashSnapshot = updatedTx.contentHash,
+                isAcknowledged = true
+            )
         )
 
         val linkId = if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
+        val actionId = "PROPOSE_DATE"
+        val effectiveReason = cleanReason.ifBlank { "Declined" }
+        var cloudUpdateSuccess = false
         if (linkId.isNotBlank()) {
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("PROPOSE_DATE")
-                                .update(
-                                    mapOf(
-                                        "status" to "REJECTED",
-                                        "rejectReason" to cleanReason.ifBlank { "Declined" },
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("PROPOSE_DATE")
-                                .delete().await()
-                        }
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = actionId,
+                            updates = mapOf(
+                                "status" to "REJECTED",
+                                "rejectReason" to effectiveReason,
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, actionId, deleteProof = false)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on declineDateProposal.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on declineDateProposal: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "DECLINE_DATE_FAILED", e, mapOf("linkId" to linkId))
+                    logGuestActionSyncFailure("DECLINE_DATE", linkId, actionId, e)
                 }
             }
+        }
+        if (!cloudUpdateSuccess && linkId.isNotBlank()) {
+            enqueueGuestActionOutbox(
+                op = "DECLINE_DATE",
+                linkId = linkId,
+                actionId = actionId,
+                syncId = "$linkId/$actionId/DECLINE_DATE",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", actionId)
+                    put("reason", effectiveReason)
+                },
+                idempotencyKey = "decline_date_${tx.id}_${System.currentTimeMillis()}"
+            )
         }
         return true
     }
@@ -590,58 +612,165 @@ open class GuestWebRepository @Inject constructor(
     suspend fun rejectDispute(transactionId: Long, reason: String = "Dispute rejected"): Boolean {
         val tx = dao.getTransactionById(transactionId) ?: return false
         val settings = settingsRepository.userSettings.first()
+        val cleanReason = reason.trim().ifBlank { "Dispute rejected" }.take(300)
 
         val updatedTx = tx.copy(
             verificationStatus = com.jyotirmoyb.udhaar.data.VerificationStatus.LOCAL_ONLY,
             disputeReason = "",
             lastGuestAction = "DISPUTE_REJECTED"
         )
-        dao.updateTransaction(updatedTx)
-
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
-            eventType = AuditEventType.DISPUTED,
-            actorUserId = settings.cloudUserId,
-            actorName = settingsRepository.resolveSelfDisplayName(settings),
-            summaryText = "Dispute rejected by lender (${reason.ifBlank { "Dispute rejected" }})"
+        syncEnqueuer.updateTransactionAndEnqueueOutbox(
+            transaction = updatedTx,
+            auditEntry = com.jyotirmoyb.udhaar.data.AuditTrailEntry(
+                transactionId = tx.id,
+                eventType = AuditEventType.DISPUTED,
+                actorUserId = settings.cloudUserId,
+                actorName = settingsRepository.resolveSelfDisplayName(settings),
+                summaryText = "Dispute rejected by lender ($cleanReason)",
+                contentHashSnapshot = updatedTx.contentHash,
+                isAcknowledged = true
+            )
         )
 
         val linkId = if (tx.shareToken.isNotBlank()) GuestWebCloudRepository.sha256Hex(tx.shareToken) else ""
+        val actionId = "DISPUTE"
+        var cloudUpdateSuccess = false
         if (linkId.isNotBlank()) {
             val firestore = getFirestore()
             if (firestore != null) {
                 try {
-                    withTimeoutOrNull(3000L) {
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("DISPUTE")
-                                .update(
-                                    mapOf(
-                                        "status" to "REJECTED",
-                                        "rejectReason" to reason.ifBlank { "Dispute rejected" },
-                                        "reviewedAtMs" to System.currentTimeMillis()
-                                    )
-                                ).await()
-                        }
-                        runCatching {
-                            firestore.collection("guestLinks").document(linkId)
-                                .collection("actions").document("DISPUTE")
-                                .delete().await()
-                        }
+                    val completed = withTimeoutOrNull(3000L) {
+                        updateActionDocOrIgnoreNotFound(
+                            firestore = firestore,
+                            linkId = linkId,
+                            actionId = actionId,
+                            updates = mapOf(
+                                "status" to "REJECTED",
+                                "rejectReason" to cleanReason,
+                                "reviewedAtMs" to System.currentTimeMillis()
+                            )
+                        )
+                        cleanupGuestActionDocsBestEffort(firestore, linkId, actionId, deleteProof = false)
+                        true
                     }
+                    cloudUpdateSuccess = completed == true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
-                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
-                        SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on rejectDispute.")
-                    } else {
-                        SafeLogger.w("GuestWebRepo", "Firestore update failed on rejectDispute: ${e.message}")
-                    }
-                    SafeLogger.recordNonFatal("GuestWebRepo", "REJECT_DISPUTE_FAILED", e, mapOf("linkId" to linkId))
+                    logGuestActionSyncFailure("REJECT_DISPUTE", linkId, actionId, e)
                 }
             }
         }
+        if (!cloudUpdateSuccess && linkId.isNotBlank()) {
+            enqueueGuestActionOutbox(
+                op = "REJECT_DISPUTE",
+                linkId = linkId,
+                actionId = actionId,
+                syncId = "$linkId/$actionId/REJECT_DISPUTE",
+                payload = JSONObject().apply {
+                    put("linkId", linkId)
+                    put("actionId", actionId)
+                    put("reason", cleanReason)
+                },
+                idempotencyKey = "reject_dispute_${tx.id}_${System.currentTimeMillis()}"
+            )
+        }
         return true
+    }
+
+    private suspend fun updateActionDocOrIgnoreNotFound(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        linkId: String,
+        actionId: String,
+        updates: Map<String, Any>
+    ) {
+        try {
+            firestore.collection("guestLinks").document(linkId)
+                .collection("actions").document(actionId)
+                .update(updates)
+                .await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+        }
+    }
+
+    private suspend fun updateLinkDocOrIgnoreNotFound(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        linkId: String,
+        updates: Map<String, Any>
+    ) {
+        try {
+            firestore.collection("guestLinks").document(linkId)
+                .update(updates)
+                .await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+        }
+    }
+
+    private suspend fun cleanupGuestActionDocsBestEffort(
+        firestore: com.google.firebase.firestore.FirebaseFirestore,
+        linkId: String,
+        actionId: String,
+        deleteProof: Boolean
+    ) {
+        if (deleteProof) {
+            runCatching {
+                firestore.collection("guestLinks").document(linkId)
+                    .collection("actions").document(actionId)
+                    .collection("proof").document("image")
+                    .delete()
+                    .await()
+            }
+        }
+        runCatching {
+            firestore.collection("guestLinks").document(linkId)
+                .collection("actions").document(actionId)
+                .delete()
+                .await()
+        }
+    }
+
+    private fun logGuestActionSyncFailure(
+        op: String,
+        linkId: String,
+        actionId: String,
+        e: Exception
+    ) {
+        if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
+            SafeLogger.w("GuestWebRepo", "Spark Firestore quota exhausted on $op. Queuing outbox sync.")
+        } else {
+            SafeLogger.w("GuestWebRepo", "Firestore update failed on $op: ${e.message}. Queuing outbox sync.")
+        }
+        SafeLogger.recordNonFatal("GuestWebRepo", "${op}_FAILED", e, mapOf("linkId" to linkId, "actionId" to actionId))
+    }
+
+    private suspend fun enqueueGuestActionOutbox(
+        op: String,
+        linkId: String,
+        actionId: String,
+        syncId: String,
+        payload: JSONObject,
+        idempotencyKey: String
+    ) {
+        val outbox = syncOutboxDao ?: context?.let {
+            runCatching { UdhaarDatabase.getInstance(it).syncOutboxDao() }.getOrNull()
+        }
+        if (outbox != null) {
+            outbox.enqueue(
+                SyncOutboxEntity(
+                    entity = "guest_action_sync",
+                    syncId = syncId,
+                    op = op,
+                    payloadJson = payload.toString(),
+                    idempotencyKey = idempotencyKey,
+                    status = "PENDING"
+                )
+            )
+            context?.let { ctx ->
+                GuestActionPollingWorker.enqueueImmediate(ctx)
+            }
+        }
     }
 
     suspend fun revokeAllGuestLinks(): Int {
@@ -653,7 +782,7 @@ open class GuestWebRepository @Inject constructor(
         }
 
         for (tx in activeRecords) {
-            dao.updateTransaction(tx.copy(webLinkStatus = "REVOKED"))
+            syncEnqueuer.updateRecordAtomic(tx.copy(webLinkStatus = "REVOKED"))
         }
         return activeRecords.size
     }
@@ -785,6 +914,10 @@ open class GuestWebRepository @Inject constructor(
                 remoteId = remoteId,
                 shareToken = updatedTx.shareToken
             ).take(2000)
+            val myPhone = settings.phoneNumber.trim()
+            val partyPhone = updatedTx.phoneNumber.trim()
+            val lenderPhone = if (updatedTx.transactionType == TransactionType.GIVEN) myPhone else partyPhone
+            val borrowerPhone = if (updatedTx.transactionType == TransactionType.GIVEN) partyPhone else myPhone
             val cloudRepo = com.jyotirmoyb.udhaar.data.cloud.VerificationCloudRepository(firestore)
             cloudRepo.upsertSharedRecordForBackup(
                 com.jyotirmoyb.udhaar.data.cloud.CloudSharedRecord(
@@ -794,6 +927,8 @@ open class GuestWebRepository @Inject constructor(
                     participantUids = participants,
                     lenderName = lenderName.ifBlank { "Lender" }.take(100),
                     borrowerName = borrowerName.ifBlank { "Borrower" }.take(100),
+                    lenderPhone = lenderPhone,
+                    borrowerPhone = borrowerPhone,
                     creatorRole = updatedTx.transactionType.name,
                     currency = updatedTx.currency.code,
                     principalAmount = InterestCalculator.paiseToRupees(updatedTx.principalAmountPaise).coerceAtLeast(0.01),

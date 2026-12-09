@@ -110,6 +110,13 @@ object CloudSyncHelper {
                     tx.verificationStatus.name
                 }
 
+                val myPhone = current.phoneNumber.trim()
+                val partyPhone = tx.phoneNumber.ifBlank {
+                    tx.partyId?.let { dao.getPartyById(it)?.phoneNumber }.orEmpty()
+                }.trim()
+                val lenderPhone = if (tx.transactionType == com.jyotirmoyb.udhaar.data.TransactionType.GIVEN) myPhone else partyPhone
+                val borrowerPhone = if (tx.transactionType == com.jyotirmoyb.udhaar.data.TransactionType.GIVEN) partyPhone else myPhone
+
                 val cloudRecord = CloudSharedRecord(
                     remoteId = safeRemoteId,
                     creatorUid = uid,
@@ -117,6 +124,8 @@ object CloudSyncHelper {
                     participantUids = participants,
                     lenderName = safeLender,
                     borrowerName = safeBorrower,
+                    lenderPhone = lenderPhone,
+                    borrowerPhone = borrowerPhone,
                     creatorRole = tx.transactionType.name,
                     currency = tx.currency.code,
                     principalAmount = InterestCalculator.paiseToRupees(tx.principalAmountPaise).coerceIn(0.01, 1_000_000_000.0),

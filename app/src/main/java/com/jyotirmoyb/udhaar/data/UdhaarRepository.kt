@@ -15,6 +15,7 @@ import com.jyotirmoyb.udhaar.data.repository.SettingsRepository
 import com.jyotirmoyb.udhaar.data.repository.VerificationRepository
 import com.jyotirmoyb.udhaar.security.PinSecurityManager
 import com.jyotirmoyb.udhaar.security.PinVerificationResult
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.ui.theme.AppFontScale
 import com.jyotirmoyb.udhaar.ui.theme.AppThemeMode
 import com.jyotirmoyb.udhaar.util.ParsedLedgerBackup
@@ -34,13 +35,15 @@ open class UdhaarRepository(
     val backupRepository: BackupRepository,
     val settingsRepository: SettingsRepository,
     val guestWebRepository: com.jyotirmoyb.udhaar.data.repository.GuestWebRepository,
-    private val dao: UdhaarDao
+    private val dao: UdhaarDao,
+    val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     constructor(
         dao: UdhaarDao,
         context: Context? = null,
         cloudRepositoryOverride: VerificationCloudRepository? = null,
-        driveHelperOverride: DriveServiceHelper? = null
+        driveHelperOverride: DriveServiceHelper? = null,
+        syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
     ) : this(
         dao = dao,
         context = context,
@@ -48,7 +51,13 @@ open class UdhaarRepository(
         driveHelperOverride = driveHelperOverride,
         sharedSettingsRepository = SettingsRepository(context, cloudRepositoryOverride),
         sharedAttachmentRepository = AttachmentRepository(dao, context),
-        sharedInstallmentRepository = InstallmentRepository(dao, SettingsRepository(context, cloudRepositoryOverride), cloudRepositoryOverride)
+        sharedSyncEnqueuer = syncEnqueuer,
+        sharedInstallmentRepository = InstallmentRepository(
+            dao = dao,
+            settingsRepository = SettingsRepository(context, cloudRepositoryOverride),
+            cloudRepository = cloudRepositoryOverride,
+            syncEnqueuer = syncEnqueuer
+        )
     )
 
     private constructor(
@@ -58,20 +67,23 @@ open class UdhaarRepository(
         driveHelperOverride: DriveServiceHelper?,
         sharedSettingsRepository: SettingsRepository,
         sharedAttachmentRepository: AttachmentRepository,
+        sharedSyncEnqueuer: SyncEnqueuer,
         sharedInstallmentRepository: InstallmentRepository
     ) : this(
         ledgerRepository = LedgerRepository(
             dao = dao,
             settingsRepository = sharedSettingsRepository,
             cloudRepository = cloudRepositoryOverride,
-            context = context
+            context = context,
+            syncEnqueuer = sharedSyncEnqueuer
         ),
-        partyRepository = PartyRepository(dao),
+        partyRepository = PartyRepository(dao, sharedSyncEnqueuer),
         paymentRepository = PaymentRepository(
             dao = dao,
             settingsRepository = sharedSettingsRepository,
             cloudRepository = cloudRepositoryOverride,
-            installmentRepository = sharedInstallmentRepository
+            installmentRepository = sharedInstallmentRepository,
+            syncEnqueuer = sharedSyncEnqueuer
         ),
         installmentRepository = sharedInstallmentRepository,
         attachmentRepository = sharedAttachmentRepository,
@@ -102,13 +114,16 @@ open class UdhaarRepository(
                 dao = dao,
                 settingsRepository = sharedSettingsRepository,
                 cloudRepository = cloudRepositoryOverride,
-                installmentRepository = sharedInstallmentRepository
+                installmentRepository = sharedInstallmentRepository,
+                syncEnqueuer = sharedSyncEnqueuer
             ),
             installmentRepository = sharedInstallmentRepository,
             guestWebCloudRepository = com.jyotirmoyb.udhaar.data.cloud.GuestWebCloudRepository(null, null, null),
-            context = context
+            context = context,
+            syncEnqueuer = sharedSyncEnqueuer
         ),
-        dao = dao
+        dao = dao,
+        syncEnqueuer = sharedSyncEnqueuer
     )
 
     fun getDao(): UdhaarDao = dao
@@ -273,8 +288,9 @@ open class UdhaarRepository(
     suspend fun completeOnboarding(
         securityPin: String? = null,
         upiId: String? = null,
-        payeeName: String? = null
-    ) = settingsRepository.completeOnboarding(securityPin, upiId, payeeName)
+        payeeName: String? = null,
+        phoneNumber: String? = null
+    ) = settingsRepository.completeOnboarding(securityPin, upiId, payeeName, phoneNumber)
 
     suspend fun setCloudAccountState(
         consentGranted: Boolean,

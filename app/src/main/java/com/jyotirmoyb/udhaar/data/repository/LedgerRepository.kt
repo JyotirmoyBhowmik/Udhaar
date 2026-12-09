@@ -19,6 +19,7 @@ import com.jyotirmoyb.udhaar.data.VerificationStatus
 import com.jyotirmoyb.udhaar.data.cloud.CloudAuditEvent
 import com.jyotirmoyb.udhaar.data.cloud.VerificationCloudRepository
 import com.jyotirmoyb.udhaar.reminder.ReminderEngine
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.AttachmentManager
 import com.jyotirmoyb.udhaar.util.AuditTrailHelper
 import com.jyotirmoyb.udhaar.util.InterestCalculator
@@ -36,7 +37,8 @@ open class LedgerRepository(
     private val dao: UdhaarDao,
     private val settingsRepository: SettingsRepository,
     private val cloudRepository: VerificationCloudRepository? = null,
-    @ApplicationContext private val context: Context? = null
+    @ApplicationContext private val context: Context? = null,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     val allTransactions: Flow<List<UdhaarTransaction>> = dao.getAllTransactions().catch { e ->
         SafeLogger.e("LedgerRepository", "Failed reading transactions flow", e)
@@ -148,23 +150,29 @@ open class LedgerRepository(
             transaction.phoneNumber,
             transaction.currency
         )
+
+        var partyToInsert: PartyEntity? = null
+        var partyToUpdate: PartyEntity? = null
+        var existingPartySyncId = ""
         val linkedPartyId = if (transaction.partyId != null && transaction.partyId > 0L) {
+            val found = dao.getPartyById(transaction.partyId)
+            existingPartySyncId = found?.syncId.orEmpty()
             transaction.partyId
         } else {
             val existingParty = dao.getPartyByName(transaction.partyName.trim())
             if (existingParty != null) {
+                existingPartySyncId = existingParty.syncId
                 if (existingParty.phoneNumber.isBlank() && formattedPhone.isNotBlank()) {
-                    dao.updateParty(existingParty.copy(phoneNumber = formattedPhone))
+                    partyToUpdate = existingParty.copy(phoneNumber = formattedPhone)
                 }
                 existingParty.partyId
             } else {
-                dao.insertParty(
-                    PartyEntity(
-                        name = transaction.partyName.trim(),
-                        phoneNumber = formattedPhone,
-                        preferredCurrency = transaction.currency
-                    )
+                partyToInsert = PartyEntity(
+                    name = transaction.partyName.trim(),
+                    phoneNumber = formattedPhone,
+                    preferredCurrency = transaction.currency
                 )
+                null
             }
         }
 
@@ -244,17 +252,14 @@ open class LedgerRepository(
             )
         } else null
 
-        val savedId = if (existingTx != null) {
-            dao.updateTransaction(preparedTx)
-            if (auditEntry != null) {
-                dao.insertAuditTrailEntry(auditEntry.copy(transactionId = preparedTx.id))
-            }
-            preparedTx.id
-        } else if (auditEntry != null) {
-            dao.saveTransactionWithAuditAtomic(preparedTx, auditEntry)
-        } else {
-            dao.insertTransaction(preparedTx)
-        }
+        val savedId = syncEnqueuer.saveRecordAtomic(
+            preparedTx = preparedTx,
+            existingTx = existingTx,
+            auditEntry = auditEntry,
+            partyToInsert = partyToInsert,
+            partyToUpdate = partyToUpdate,
+            existingPartySyncId = existingPartySyncId
+        )
 
         if (existingTx != null && termsChanged) {
             syncEditedTermsToCloudIfEnabled(preparedTx.copy(id = savedId), actorDisplay)
@@ -264,7 +269,7 @@ open class LedgerRepository(
     }
 
     suspend fun updateTransaction(transaction: UdhaarTransaction) =
-        dao.updateTransaction(transaction)
+        syncEnqueuer.updateRecordAtomic(transaction)
 
     suspend fun deleteTransaction(transaction: UdhaarTransaction) {
         val txId = transaction.id
@@ -275,10 +280,8 @@ open class LedgerRepository(
                     AttachmentManager.deleteAttachmentFile(ctx, att.localPath)
                 }
             }
-            dao.deleteTransactionAtomic(txId)
-        } else {
-            dao.deleteTransaction(transaction)
         }
+        syncEnqueuer.deleteRecordAtomic(transaction)
 
         val settings = settingsRepository.userSettings.first()
         if (settings.cloudVerificationConsent && settings.cloudUserId.isNotBlank() && transaction.remoteId.isNotBlank()) {
@@ -305,7 +308,7 @@ open class LedgerRepository(
                 summaryText = "$actorName reopened settled record",
                 contentHashSnapshot = transaction.contentHash
             )
-            dao.toggleSettlementAtomic(updatedTx, auditEntry)
+            syncEnqueuer.toggleSettlementAtomic(updatedTx, auditEntry)
         } else {
             val now = System.currentTimeMillis()
             val updatedTx = transaction.copy(
@@ -321,7 +324,7 @@ open class LedgerRepository(
                 contentHashSnapshot = transaction.contentHash,
                 isAcknowledged = true
             )
-            dao.toggleSettlementAtomic(updatedTx, auditEntry)
+            syncEnqueuer.toggleSettlementAtomic(updatedTx, auditEntry)
         }
     }
 

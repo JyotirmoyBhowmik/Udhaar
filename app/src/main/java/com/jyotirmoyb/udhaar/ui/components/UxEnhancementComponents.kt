@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +42,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -274,6 +278,7 @@ fun StatusAtAGlanceBadge(
  * Single dismissible needs-attention strip above the list when something is overdue, due today,
  * or waiting for confirmation. Tapping it filters the list.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NeedsAttentionStrip(
     overdueCount: Int,
@@ -281,22 +286,31 @@ fun NeedsAttentionStrip(
     waitingConfirmationCount: Int,
     onFilterSelect: (LedgerFilter) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overdueTotalFormatted: String = "",
+    selectedFilter: LedgerFilter = LedgerFilter.ALL
 ) {
     if (overdueCount <= 0 && dueTodayCount <= 0 && waitingConfirmationCount <= 0) return
 
     val (headline, subtitle, targetFilter, accentColor, containerColor) = when {
-        overdueCount > 0 -> AttentionConfig(
-            headline = if (overdueCount == 1) {
+        overdueCount > 0 -> {
+            val baseHeadline = if (overdueCount == 1) {
                 stringResource(R.string.attention_overdue_one)
             } else {
                 stringResource(R.string.attention_overdue_many_fmt, overdueCount)
-            },
-            subtitle = stringResource(R.string.attention_overdue_subtitle),
-            filter = LedgerFilter.OVERDUE,
-            accent = Color(0xFF991B1B),
-            container = Color(0xFFFEF2F2)
-        )
+            }
+            AttentionConfig(
+                headline = if (overdueTotalFormatted.isNotBlank()) {
+                    stringResource(R.string.digest_overdue_amount_fmt, baseHeadline, overdueTotalFormatted)
+                } else {
+                    baseHeadline
+                },
+                subtitle = stringResource(R.string.attention_overdue_subtitle),
+                filter = LedgerFilter.OVERDUE,
+                accent = Color(0xFF991B1B),
+                container = Color(0xFFFEF2F2)
+            )
+        }
         dueTodayCount > 0 -> AttentionConfig(
             headline = if (dueTodayCount == 1) {
                 stringResource(R.string.attention_due_today_one)
@@ -331,56 +345,123 @@ fun NeedsAttentionStrip(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.3f))
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(start = 14.dp, top = 8.dp, bottom = 10.dp, end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = if (overdueCount > 0 || dueTodayCount > 0) {
-                        UdhaarIcons.NotificationsActive
-                    } else {
-                        UdhaarIcons.Schedule
-                    },
-                    contentDescription = stringResource(R.string.cd_needs_attention),
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column {
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (overdueCount > 0 || dueTodayCount > 0) {
+                            UdhaarIcons.NotificationsActive
+                        } else {
+                            UdhaarIcons.Schedule
+                        },
+                        contentDescription = stringResource(R.string.cd_needs_attention),
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = accentColor.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                    Column {
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accentColor.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                AppIconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("dismiss_needs_attention_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.cd_dismiss_needs_attention),
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            AppIconButton(
-                onClick = onDismiss,
+
+            FlowRow(
                 modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("dismiss_needs_attention_button")
+                    .fillMaxWidth()
+                    .padding(end = 10.dp)
+                    .testTag("smart_overdue_digest_chips"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = stringResource(R.string.cd_dismiss_needs_attention),
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (overdueCount > 0) {
+                    FilterChip(
+                        selected = selectedFilter == LedgerFilter.OVERDUE,
+                        onClick = { onFilterSelect(LedgerFilter.OVERDUE) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.digest_chip_overdue_fmt, overdueCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accentColor,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("digest_chip_overdue")
+                    )
+                }
+                if (dueTodayCount > 0) {
+                    FilterChip(
+                        selected = selectedFilter == LedgerFilter.OVERDUE && overdueCount == 0,
+                        onClick = { onFilterSelect(LedgerFilter.OVERDUE) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.digest_chip_due_today_fmt, dueTodayCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("digest_chip_due_today")
+                    )
+                }
+                if (waitingConfirmationCount > 0) {
+                    FilterChip(
+                        selected = selectedFilter == LedgerFilter.NEEDS_CONFIRMATION,
+                        onClick = { onFilterSelect(LedgerFilter.NEEDS_CONFIRMATION) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.digest_chip_waiting_fmt, waitingConfirmationCount),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("digest_chip_waiting")
+                    )
+                }
             }
         }
     }

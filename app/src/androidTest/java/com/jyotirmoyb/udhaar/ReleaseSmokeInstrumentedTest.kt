@@ -388,21 +388,29 @@ class ReleaseSmokeInstrumentedTest {
 
             // 2. Wire two independent Room databases (Device A & Device B) to FirestoreSyncTransport
             val transport = FirestoreSyncTransport(firestoreOverride = firestore, authOverride = auth)
+            val enqueuerA = SyncEnqueuer(dao = deviceADb.udhaarDao(), deviceId = "device_A")
+            val enqueuerB = SyncEnqueuer(dao = deviceBDb.udhaarDao(), deviceId = "device_B")
+            val ledgerA = com.jyotirmoyb.udhaar.data.repository.LedgerRepository(
+                dao = deviceADb.udhaarDao(),
+                syncEnqueuer = enqueuerA
+            )
             val deviceASync = SyncRepository(
                 dao = deviceADb.udhaarDao(),
                 outboxDao = deviceADb.syncOutboxDao(),
                 transport = transport,
-                tokenStore = null
+                tokenStore = null,
+                syncEnqueuer = enqueuerA
             )
             val deviceBSync = SyncRepository(
                 dao = deviceBDb.udhaarDao(),
                 outboxDao = deviceBDb.syncOutboxDao(),
                 transport = transport,
-                tokenStore = null
+                tokenStore = null,
+                syncEnqueuer = enqueuerB
             )
 
-            // 3. Device A creates a ledger record offline-first and drains outbox to Firestore
-            val createdOnA = deviceASync.createTransactionLocalFirst(
+            // 3. Device A creates a ledger record via normal LedgerRepository and drains outbox to Firestore
+            val createdIdA = ledgerA.saveTransaction(
                 UdhaarTransaction(
                     transactionType = TransactionType.GIVEN,
                     partyName = "Two Device Sync Party",
@@ -414,6 +422,7 @@ class ReleaseSmokeInstrumentedTest {
                     notes = "Created on Device A"
                 )
             )
+            val createdOnA = deviceADb.udhaarDao().getTransactionById(createdIdA)!!
             assertEquals(SyncStatus.LOCAL_ONLY, createdOnA.syncStatus)
 
             val pushedCount = deviceASync.drainOutbox()
@@ -437,9 +446,7 @@ class ReleaseSmokeInstrumentedTest {
             assertEquals(SyncStatus.SYNCED, syncedOnB?.syncStatus)
 
             // 5. Device A updates the record (monotonic rev 1 -> 2), Device B pulls and converges
-            deviceASync.updateTransactionLocalFirst(createdOnA.syncId) { existing ->
-                existing.copy(notes = "Updated on Device A (rev 2)")
-            }
+            ledgerA.updateTransaction(syncedOnA!!.copy(notes = "Updated on Device A (rev 2)"))
             assertEquals(1, deviceASync.drainOutbox())
             val updatedOnA = deviceADb.udhaarDao().getTransactionBySyncId(createdOnA.syncId)
             assertEquals(2L, updatedOnA?.serverRev)

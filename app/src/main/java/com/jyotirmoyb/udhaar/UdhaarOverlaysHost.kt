@@ -548,8 +548,10 @@ internal fun UdhaarOverlaysHost(
 
     if (uiState.showOnboardingModal) {
         OnboardingModal(
-            onFinish = { pin, upiId, payeeName ->
-                viewModel.completeOnboarding(pin, upiId, payeeName)
+            initialName = uiState.userSettings.payeeName,
+            initialPhoneNumber = uiState.userSettings.phoneNumber,
+            onFinish = { pin, upiId, payeeName, phoneNumber ->
+                viewModel.completeOnboarding(pin, upiId, payeeName, phoneNumber)
                 Toast.makeText(
                     context,
                     context.getString(R.string.toast_welcome_udhaar),

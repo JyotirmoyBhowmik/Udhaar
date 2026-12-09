@@ -196,11 +196,11 @@ class SparkQuotaAndAppCheckTest {
         val ciBase = props.getProperty("ciVersionCodeBase")?.toIntOrNull()
 
         assertNotNull("versionCode must be present in version.properties", code)
-        assertTrue("versionCode must never be below 33", (code ?: 0) >= 33)
+        assertTrue("versionCode must never be below 34", (code ?: 0) >= 34)
         assertEquals(BuildConfig.VERSION_CODE, code)
         assertEquals(BuildConfig.VERSION_NAME, name)
         assertEquals(100, ciBase)
-        assertTrue("BuildConfig.VERSION_CODE must be >= 33", BuildConfig.VERSION_CODE >= 33)
+        assertTrue("BuildConfig.VERSION_CODE must be >= 34", BuildConfig.VERSION_CODE >= 34)
         assertFalse("BuildConfig.VERSION_NAME must not be blank", BuildConfig.VERSION_NAME.isNullOrBlank())
     }
 

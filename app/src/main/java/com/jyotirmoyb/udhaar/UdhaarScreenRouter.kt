@@ -310,7 +310,18 @@ internal fun UdhaarScreenRouter(
                                     onDismissUndo = viewModel::dismissUndoSnackbar,
                                     onOpenUpdatesScreen = viewModel::openUpdatesScreen,
                                     onCreateGroupSplitTransactions = viewModel::saveGroupSplitTransactions,
-                                    historyAndSearchPagingFlow = viewModel.historyAndSearchPagingFlow
+                                    historyAndSearchPagingFlow = viewModel.historyAndSearchPagingFlow,
+                                    onQuickRecordPartialPayment = { summary, amount, mode ->
+                                        viewModel.recordPartialPayment(
+                                            summary = summary,
+                                            amount = amount,
+                                            paymentMode = mode,
+                                            note = ""
+                                        )
+                                    },
+                                    onShareVerificationLink = { summary ->
+                                        viewModel.requestVerificationForTransaction(summary.transaction)
+                                    }
                                 )
                             }
                             is UdhaarNavDestination.PartyDetail -> {

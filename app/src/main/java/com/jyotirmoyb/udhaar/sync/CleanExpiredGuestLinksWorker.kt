@@ -30,7 +30,9 @@ class CleanExpiredGuestLinksWorker(
     override suspend fun doWork(): Result {
         val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
             ?: return Result.success()
-        if (!user.isEmailVerified && !user.isAnonymous) return Result.success()
+        if (user.isAnonymous) return Result.success()
+        val isGoogleProvider = user.providerData.any { it.providerId.equals("google.com", ignoreCase = true) }
+        if (!user.isEmailVerified && !isGoogleProvider) return Result.success()
         val ownerUid = user.uid
         if (ownerUid.isBlank()) return Result.success()
 
@@ -97,6 +99,8 @@ class CleanExpiredGuestLinksWorker(
 
             SafeLogger.i(TAG, "Expired guest links cleanup completed successfully")
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
                 SafeLogger.w(TAG, "Spark Firestore quota exhausted during expired links cleanup. Backing off.")

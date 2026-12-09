@@ -16,7 +16,13 @@ enum class TransactionType(val label: String, val badgeLabel: String) {
 
 enum class CurrencyType(val code: String, val symbol: String, val displayName: String, val defaultCountryCode: String) {
     INR("INR", "₹", "INR (₹)", "+91"),
-    NPR("NPR", "रू", "NPR (रू)", "+977")
+    NPR("NPR", "रू", "NPR (रू)", "+977");
+
+    companion object {
+        fun fromCode(code: String): CurrencyType {
+            return entries.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: INR
+        }
+    }
 }
 
 enum class PaymentMode(val label: String, val shortBadge: String) {

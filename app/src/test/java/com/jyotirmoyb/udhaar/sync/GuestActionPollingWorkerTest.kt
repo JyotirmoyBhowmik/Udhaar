@@ -364,4 +364,76 @@ class GuestActionPollingWorkerTest {
         val pendingAfter = outboxDao.getPendingMutations().filter { it.entity == "guest_action_sync" }
         assertEquals("Entry remains in outbox for retry when firestore is null", 1, pendingAfter.size)
     }
+
+    @Test
+    fun offlineGuestDecisions_enqueueAllFiveRemainingActionOpsInOutbox() = runTest {
+        val secret = "offline_queue_secret_token_999"
+        val expectedLinkId = GuestWebCloudRepository.sha256Hex(secret)
+        val claimJson = JSONObject().apply {
+            put("amountPaise", 50_000L)
+            put("dateMillis", 1_700_000_000_000L)
+            put("paymentMode", "UPI")
+            put("reference", "UPI123")
+            put("note", "Partial")
+            put("linkId", expectedLinkId)
+            put("actionId", "claim_99")
+        }.toString()
+        val dateProposalJson = JSONObject().apply {
+            put("proposedDateMillis", 1_800_000_000_000L)
+            put("message", "Next week please")
+        }.toString()
+
+        val txId = dao.insertTransaction(
+            UdhaarTransaction(
+                id = 0L,
+                partyName = "Karan Roy",
+                principalAmountPaise = 200_000L,
+                currency = CurrencyType.INR,
+                transactionType = TransactionType.GIVEN,
+                shareToken = secret,
+                pendingPaymentClaim = claimJson,
+                pendingDateProposal = dateProposalJson,
+                disputeReason = "Wrong amount"
+            )
+        )
+
+        val settingsRepo = com.jyotirmoyb.udhaar.data.repository.SettingsRepository(context = null, cloudRepository = null)
+        val installmentRepo = com.jyotirmoyb.udhaar.data.repository.InstallmentRepository(dao, settingsRepo, null)
+        val paymentRepo = com.jyotirmoyb.udhaar.data.repository.PaymentRepository(dao, settingsRepo, null, installmentRepo)
+        val guestRepo = object : com.jyotirmoyb.udhaar.data.repository.GuestWebRepository(
+            dao = dao,
+            settingsRepository = settingsRepo,
+            paymentRepository = paymentRepo,
+            installmentRepository = installmentRepo,
+            guestWebCloudRepository = GuestWebCloudRepository(null, null, null),
+            context = null,
+            syncOutboxDao = outboxDao,
+            firestoreInstance = null
+        ) {
+            override fun getFirestore(): com.google.firebase.firestore.FirebaseFirestore? = null
+        }
+
+        assertTrue(guestRepo.acceptConfirmation(txId))
+        assertTrue(guestRepo.rejectPaymentClaim(txId, reason = "Not credited"))
+        assertTrue(guestRepo.acceptDateProposal(txId))
+        // Re-populate pendingDateProposal for decline test
+        val afterAcceptDate = dao.getTransactionById(txId)!!
+        dao.updateTransaction(afterAcceptDate.copy(pendingDateProposal = dateProposalJson))
+        assertTrue(guestRepo.declineDateProposal(txId, reason = "Need sooner"))
+        assertTrue(guestRepo.rejectDispute(txId, reason = "Receipt verified"))
+
+        val guestOutbox = outboxDao.getPendingMutations().filter { it.entity == "guest_action_sync" }
+        val ops = guestOutbox.map { it.op }.toSet()
+        assertEquals(
+            setOf("ACCEPT_CONFIRM", "REJECT_PAYMENT", "ACCEPT_DATE", "DECLINE_DATE", "REJECT_DISPUTE"),
+            ops
+        )
+
+        val acceptDateEntry = guestOutbox.first { it.op == "ACCEPT_DATE" }
+        assertEquals(1_800_000_000_000L, JSONObject(acceptDateEntry.payloadJson).getLong("dueDateMs"))
+        val rejectPaymentEntry = guestOutbox.first { it.op == "REJECT_PAYMENT" }
+        assertEquals("Not credited", JSONObject(rejectPaymentEntry.payloadJson).getString("reason"))
+        assertEquals("claim_99", JSONObject(rejectPaymentEntry.payloadJson).getString("actionId"))
+    }
 }
+

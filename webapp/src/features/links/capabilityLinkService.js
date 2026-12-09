@@ -72,17 +72,28 @@ class CapabilityLinkService {
     const ttlDays = options.ttlDays || 30;
     const expiresAtMs = Date.now() + ttlDays * 24 * 60 * 60 * 1000;
 
+    const nowMs = Date.now();
+    const principalPaise = Math.max(0, Math.round(Number(record.principalAmountPaise) || 0));
+    const paidPaise = Math.max(0, Math.round(Number(record.amountPaidPaise) || 0));
+    const payableAmountPaise = Math.max(0, principalPaise - paidPaise);
+
     const linkDoc = {
-      linkId,
-      recordId,
+      schemaVersion: 1,
+      recordId: String(recordId).slice(0, 128),
       ownerUid: user.uid,
-      lenderName: record.lenderName || user.displayName || "Lender",
-      borrowerName: record.partyName || record.borrowerName || "Borrower",
-      counterpartyRole: record.counterpartyRole || "BORROWER",
-      principalAmountPaise: Number(record.principalAmountPaise) || 0,
-      dueDateMs: record.dueDateMs || null,
-      status: "ACTIVE", // ACTIVE, REVOKED, EXPIRED
-      createdAtMs: Date.now(),
+      lenderDisplayName: String(record.lenderName || user.displayName || "Lender").slice(0, 120),
+      borrowerDisplayName: String(record.partyName || record.borrowerName || "Borrower").slice(0, 120),
+      counterpartyRole: record.counterpartyRole === "LENDER" ? "LENDER" : "BORROWER",
+      currency: record.currency === "NPR" ? "NPR" : "INR",
+      principalPaise,
+      paidPaise,
+      payableAmountPaise,
+      dueDateMs: record.dueDateMs != null ? Number(record.dueDateMs) : null,
+      allowedActions: ["CONFIRM", "DISPUTE", "PROPOSE_DATE", "CLAIM_PAYMENT"],
+      verificationLevel: options.verificationLevel === "GOOGLE_VERIFIED" ? "GOOGLE_VERIFIED" : "PRIVATE_LINK",
+      status: "ACTIVE",
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
       expiresAtMs
     };
 
@@ -141,7 +152,7 @@ class CapabilityLinkService {
   }
 
   /**
-   * Lender Approval: Fetch pending guest actions via collection group query.
+   * Lender Approval: Fetch pending guest actions scoped by owner's guestLinks (matching firestore.rules).
    */
   async fetchPendingActionsForOwner() {
     const user = this.auth?.currentUser;
@@ -150,16 +161,27 @@ class CapabilityLinkService {
     if (!this.db) return [];
 
     try {
-      const snap = await this.db.collectionGroup("actions")
+      const linksSnap = await this.db.collection("guestLinks")
         .where("ownerUid", "==", user.uid)
+        .limit(50)
         .get();
 
-      return snap.docs.map(doc => ({
-        actionId: doc.id,
-        ...doc.data()
-      }));
+      const pendingActions = [];
+      for (const linkDoc of linksSnap.docs) {
+        const actionsSnap = await linkDoc.ref.collection("actions")
+          .where("status", "==", "PENDING")
+          .get();
+        for (const actionDoc of actionsSnap.docs) {
+          pendingActions.push({
+            linkId: linkDoc.id,
+            actionId: actionDoc.id,
+            ...actionDoc.data()
+          });
+        }
+      }
+      return pendingActions;
     } catch (err) {
-      console.warn("Collection group query for actions failed:", err);
+      console.warn("Fetching pending actions for owner failed:", err);
       return [];
     }
   }

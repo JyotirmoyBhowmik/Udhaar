@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,7 +31,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -45,8 +50,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jyotirmoyb.udhaar.BuildConfig
 import com.jyotirmoyb.udhaar.R
+import com.jyotirmoyb.udhaar.data.UdhaarDatabase
 import com.jyotirmoyb.udhaar.security.EncryptedTokenStore
 import com.jyotirmoyb.udhaar.security.SecureScreenEffect
+import com.jyotirmoyb.udhaar.sync.GuestActionPollingWorker
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
+import com.jyotirmoyb.udhaar.sync.SyncTriggerManager
+import com.jyotirmoyb.udhaar.sync.SyncWorker
+import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import com.jyotirmoyb.udhaar.ui.sheets.settings.AccountSignedOutPanel
 import com.jyotirmoyb.udhaar.ui.sheets.settings.FirebaseSparkAuthController
 import com.jyotirmoyb.udhaar.ui.sheets.settings.SparkAuthController
@@ -81,9 +92,17 @@ fun CloudVerificationGateScreen(
     var emailInput by rememberSaveable { mutableStateOf("") }
     var passwordInput by rememberSaveable { mutableStateOf("") }
     var contactPhoneInput by rememberSaveable { mutableStateOf("") }
+    var localItemsPreviewCount by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(context) {
+        localItemsPreviewCount = runCatching {
+            val dao = UdhaarDatabase.getInstance(context).udhaarDao()
+            SyncEnqueuer(dao = dao, deviceId = tokenStore.getDeviceId()).countLocalOnlyBackfillCandidates()
+        }.getOrDefault(0)
+    }
 
     fun handleSession(session: SparkAuthSession, note: String? = null) {
         tokenStore.saveSession(
@@ -92,10 +111,24 @@ fun CloudVerificationGateScreen(
             phoneNumber = session.phoneNumber.takeIf { it.isNotBlank() },
             email = session.email
         )
+        tokenStore.setEmailVerifiedClaim(session.isEmailVerified)
         tokenStore.setCloudSyncEnabled(session.isEmailVerified)
         passwordInput = ""
         errorMessage = null
         statusMessage = note
+        if (session.isEmailVerified) {
+            scope.launch {
+                runCatching {
+                    val dao = UdhaarDatabase.getInstance(context).udhaarDao()
+                    SyncEnqueuer(dao = dao, deviceId = tokenStore.getDeviceId()).enqueueAllLocalOnlyRows()
+                }
+                SyncWorker.enqueuePeriodic(context)
+                SyncWorker.enqueueImmediate(context)
+                GuestActionPollingWorker.enqueuePeriodic(context)
+                GuestActionPollingWorker.enqueueImmediate(context)
+                SyncTriggerManager.triggerImmediateSync(context)
+            }
+        }
         onVerifiedSession(session.uid, session.email, session.displayName)
     }
 
@@ -135,20 +168,20 @@ fun CloudVerificationGateScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(56.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Lock,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
@@ -173,27 +206,35 @@ fun CloudVerificationGateScreen(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cloud_gate_benefits_card")
                 ) {
-                    Text(
-                        text = stringResource(
-                            if (allowLocalSkip) {
-                                R.string.cloud_gate_optional_consent_note
-                            } else {
-                                R.string.cloud_gate_verify_consent_note
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CloudGateBenefitRow(
+                            icon = UdhaarIcons.Sync,
+                            title = stringResource(R.string.cloud_gate_benefit_sync_title),
+                            description = stringResource(R.string.cloud_gate_benefit_sync_desc)
+                        )
+                        CloudGateBenefitRow(
+                            icon = Icons.Default.CheckCircle,
+                            title = stringResource(R.string.cloud_gate_benefit_links_title),
+                            description = stringResource(R.string.cloud_gate_benefit_links_desc)
+                        )
+                        CloudGateBenefitRow(
+                            icon = Icons.Default.Lock,
+                            title = stringResource(R.string.cloud_gate_benefit_local_title),
+                            description = stringResource(R.string.cloud_gate_benefit_local_desc)
+                        )
+                    }
                 }
 
                 if (!isFirebaseConfigured) {
@@ -355,7 +396,8 @@ fun CloudVerificationGateScreen(
                                             else context.getString(R.string.account_unverified_banner_body)
                                         )
                                     }
-                                }
+                                },
+                                localItemsPreviewCount = localItemsPreviewCount
                             )
                         }
                     }
@@ -407,6 +449,47 @@ fun CloudVerificationGateScreen(
                     textAlign = TextAlign.Center
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CloudGateBenefitRow(
+    icon: ImageVector,
+    title: String,
+    description: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

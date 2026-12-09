@@ -42,7 +42,9 @@ object ForegroundGuestActionListener {
         stop()
 
         val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() ?: return
-        if (!user.isEmailVerified && !user.isAnonymous) return
+        if (user.isAnonymous) return
+        val isGoogleProvider = user.providerData.any { it.providerId.equals("google.com", ignoreCase = true) }
+        if (!user.isEmailVerified && !isGoogleProvider) return
         val ownerUid = user.uid
         if (ownerUid.isBlank()) return
 
@@ -301,11 +303,12 @@ object ForegroundGuestActionListener {
         otherUid: String
     ) {
         if (otherUid.isBlank()) return
+        val enqueuer = SyncEnqueuer(dao)
         if (matchedTx != null && matchedTx.counterpartyUserId.isBlank()) {
-            dao.updateTransaction(matchedTx.copy(counterpartyUserId = otherUid))
+            enqueuer.updateRecordAtomic(matchedTx.copy(counterpartyUserId = otherUid))
         }
         if (resolvedParty != null && resolvedParty.linkedUserId.isBlank()) {
-            dao.updateParty(resolvedParty.copy(linkedUserId = otherUid))
+            enqueuer.savePartyAtomic(resolvedParty.copy(linkedUserId = otherUid))
         }
     }
 

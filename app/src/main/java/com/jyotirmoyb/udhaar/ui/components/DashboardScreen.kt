@@ -55,6 +55,7 @@ import com.jyotirmoyb.udhaar.data.CurrencyType
 import com.jyotirmoyb.udhaar.data.DateRangeFilter
 import com.jyotirmoyb.udhaar.data.LedgerFilter
 import com.jyotirmoyb.udhaar.data.PartyEntity
+import com.jyotirmoyb.udhaar.data.PaymentMode
 import com.jyotirmoyb.udhaar.data.TransactionHistoryProjection
 import com.jyotirmoyb.udhaar.data.TransactionSortOption
 import com.jyotirmoyb.udhaar.data.TransactionType
@@ -118,10 +119,13 @@ fun DashboardScreen(
     onEnableTransactionReminders: (recordId: Long) -> Unit = {},
     onOpenUpdatesScreen: () -> Unit = {},
     onCreateGroupSplitTransactions: (List<UdhaarTransaction>) -> Unit = {},
-    historyAndSearchPagingFlow: Flow<PagingData<TransactionHistoryProjection>>? = null
+    historyAndSearchPagingFlow: Flow<PagingData<TransactionHistoryProjection>>? = null,
+    onQuickRecordPartialPayment: (CalculatedUdhaarSummary, Double, PaymentMode) -> Unit = { _, _, _ -> },
+    onShareVerificationLink: (CalculatedUdhaarSummary) -> Unit = {}
 ) {
     val context = LocalContext.current
     var pendingExtensionSummary by remember { mutableStateOf<CalculatedUdhaarSummary?>(null) }
+    var quickPaymentTargetSummary by remember { mutableStateOf<CalculatedUdhaarSummary?>(null) }
     var showGroupSplitSheet by rememberSaveable { mutableStateOf(false) }
     var selectedAdaptiveTxId by rememberSaveable { mutableStateOf<Long?>(null) }
     val isPeopleTab = uiState.activeScreen == ActiveScreen.PEOPLE_DIRECTORY
@@ -161,8 +165,29 @@ fun DashboardScreen(
     val endOfTodayMillis = nowMillis + 24L * 3600 * 1000
     val endOfWeekMillis = nowMillis + 7L * 24 * 3600 * 1000
 
-    val overdueCount = remember(uiState.allCalculatedItems) {
-        uiState.allCalculatedItems.count { it.isOverdue && !it.transaction.isSettled }
+    val overdueItems = remember(uiState.allCalculatedItems) {
+        uiState.allCalculatedItems.filter { it.isOverdue && !it.transaction.isSettled }
+    }
+    val overdueCount = overdueItems.size
+    val overdueTotalFormatted = remember(overdueItems, uiState.summaryCurrency, uiState.isAmountsHidden) {
+        if (overdueItems.isEmpty()) {
+            ""
+        } else {
+            val inSelectedCurrency = overdueItems.filter { it.transaction.currency == uiState.summaryCurrency }
+            val targetCurrency = if (inSelectedCurrency.isNotEmpty()) {
+                uiState.summaryCurrency
+            } else {
+                overdueItems.first().transaction.currency
+            }
+            val totalDue = overdueItems
+                .filter { it.transaction.currency == targetCurrency }
+                .sumOf { it.netBalanceDue.coerceAtLeast(0.0) }
+            if (totalDue > 0.0) {
+                InterestCalculator.formatCurrencyPrivacy(totalDue, targetCurrency, uiState.isAmountsHidden)
+            } else {
+                ""
+            }
+        }
     }
     val dueTodayCount = remember(uiState.allCalculatedItems, nowMillis) {
         uiState.allCalculatedItems.count { item ->
@@ -226,6 +251,13 @@ fun DashboardScreen(
         summary = pendingExtensionSummary,
         userSettings = uiState.userSettings,
         onDismiss = { pendingExtensionSummary = null }
+    )
+
+    QuickRecordPaymentDialog(
+        summary = quickPaymentTargetSummary,
+        isAmountsHidden = uiState.isAmountsHidden,
+        onDismiss = { quickPaymentTargetSummary = null },
+        onSavePayment = onQuickRecordPartialPayment
     )
 
     Scaffold(
@@ -315,7 +347,10 @@ fun DashboardScreen(
                         onToggleFavorite = onToggleFavoriteParty,
                         isInitialLoading = uiState.isInitialLoading,
                         isAmountsHidden = uiState.isAmountsHidden,
-                        listState = peopleListState
+                        listState = peopleListState,
+                        onQuickRecordPayment = { summary -> quickPaymentTargetSummary = summary },
+                        onQuickRemind = onWhatsAppClick,
+                        onQuickVerifyLink = onShareVerificationLink
                     )
                 } else {
                     val selectedDetailSummary = remember(uiState.filteredItems, selectedAdaptiveTxId, uiState.detailTransactionId) {
@@ -415,6 +450,8 @@ fun DashboardScreen(
                                             overdueCount = overdueCount,
                                             dueTodayCount = dueTodayCount,
                                             waitingConfirmationCount = waitingConfirmationCount,
+                                            overdueTotalFormatted = overdueTotalFormatted,
+                                            selectedFilter = uiState.selectedFilter,
                                             onFilterSelect = { filter ->
                                                 isHistoryMode = false
                                                 onSelectFilter(filter)
@@ -447,7 +484,9 @@ fun DashboardScreen(
                                 onSnoozeTransaction = onSnoozeTransaction,
                                 onStopTransactionReminders = onStopTransactionReminders,
                                 onEnableTransactionReminders = onEnableTransactionReminders,
-                                onRequestExtension = { pendingExtensionSummary = it }
+                                onRequestExtension = { pendingExtensionSummary = it },
+                                onQuickRecordPayment = { quickPaymentTargetSummary = it },
+                                onShareVerificationLink = onShareVerificationLink
                             )
                             if (uiState.isInitialLoading || uiState.filteredItems.isEmpty()) {
                                 item(key = "empty_or_shimmer_ledger_state_item") {

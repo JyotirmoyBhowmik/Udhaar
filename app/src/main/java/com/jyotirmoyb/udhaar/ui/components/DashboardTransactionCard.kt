@@ -86,13 +86,19 @@ internal fun SwipeableTransactionCardItem(
     onSnoozeClick: (recordId: Long, days: Int) -> Unit = { _, _ -> },
     onStopRemindersClick: (recordId: Long) -> Unit = {},
     onEnableRemindersClick: (recordId: Long) -> Unit = {},
-    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)? = null
+    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)? = null,
+    onQuickRecordPaymentClick: (() -> Unit)? = null,
+    onShareVerificationLinkClick: (() -> Unit)? = null
 ) {
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> {
-                    onCardClick()
+                    if (!summary.transaction.isSettled && onQuickRecordPaymentClick != null) {
+                        onQuickRecordPaymentClick()
+                    } else {
+                        onCardClick()
+                    }
                     false
                 }
                 SwipeToDismissBoxValue.EndToStart -> {
@@ -181,7 +187,9 @@ internal fun SwipeableTransactionCardItem(
             onSnoozeClick = onSnoozeClick,
             onStopRemindersClick = onStopRemindersClick,
             onEnableRemindersClick = onEnableRemindersClick,
-            onBorrowerAction = onBorrowerAction
+            onBorrowerAction = onBorrowerAction,
+            onQuickRecordPaymentClick = onQuickRecordPaymentClick,
+            onShareVerificationLinkClick = onShareVerificationLinkClick
         )
     }
 }
@@ -202,7 +210,9 @@ internal fun TransactionCardItem(
     onSnoozeClick: (recordId: Long, days: Int) -> Unit = { _, _ -> },
     onStopRemindersClick: (recordId: Long) -> Unit = {},
     onEnableRemindersClick: (recordId: Long) -> Unit = {},
-    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)? = null
+    onBorrowerAction: ((summary: CalculatedUdhaarSummary, actionType: String) -> Unit)? = null,
+    onQuickRecordPaymentClick: (() -> Unit)? = null,
+    onShareVerificationLinkClick: (() -> Unit)? = null
 ) {
     val tx = summary.transaction
     val isGiven = tx.transactionType == TransactionType.GIVEN
@@ -434,7 +444,9 @@ internal fun TransactionCardItem(
                     onSnoozeClick = onSnoozeClick,
                     onStopRemindersClick = onStopRemindersClick,
                     onEnableRemindersClick = onEnableRemindersClick,
-                    onBorrowerAction = onBorrowerAction
+                    onBorrowerAction = onBorrowerAction,
+                    onQuickRecordPaymentClick = onQuickRecordPaymentClick,
+                    onShareVerificationLinkClick = onShareVerificationLinkClick
                 )
             }
         }

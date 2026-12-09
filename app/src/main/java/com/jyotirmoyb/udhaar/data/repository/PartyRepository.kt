@@ -2,6 +2,7 @@ package com.jyotirmoyb.udhaar.data.repository
 
 import com.jyotirmoyb.udhaar.data.PartyEntity
 import com.jyotirmoyb.udhaar.data.UdhaarDao
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.InterestCalculator
 import com.jyotirmoyb.udhaar.util.SafeLogger
 import kotlinx.coroutines.flow.Flow
@@ -10,7 +11,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 open class PartyRepository(
-    private val dao: UdhaarDao
+    private val dao: UdhaarDao,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     val allParties: Flow<List<PartyEntity>> = dao.getAllParties().catch { e ->
         SafeLogger.e("PartyRepository", "Failed reading parties flow", e)
@@ -38,7 +40,7 @@ open class PartyRepository(
         } else {
             ""
         }
-        return dao.insertParty(
+        return syncEnqueuer.savePartyAtomic(
             party.copy(
                 name = party.name.trim(),
                 phoneNumber = formattedPhone,
@@ -73,11 +75,11 @@ open class PartyRepository(
                 linkedUserId = p.linkedUserId.trim()
             )
         }
-        return dao.insertParties(mapped)
+        return syncEnqueuer.savePartiesAtomic(mapped)
     }
 
     suspend fun togglePartyFavorite(partyId: Long, isFavorite: Boolean) {
-        dao.setPartyFavorite(partyId, isFavorite)
+        syncEnqueuer.updatePartyFieldAtomic(partyId) { it.copy(isFavorite = isFavorite) }
     }
 
     suspend fun updatePartyLastInteraction(partyId: Long, millis: Long = System.currentTimeMillis()) {
@@ -85,11 +87,11 @@ open class PartyRepository(
     }
 
     suspend fun updatePartyLanguage(partyId: Long, language: String) {
-        dao.updatePartyLanguage(partyId, language)
+        syncEnqueuer.updatePartyFieldAtomic(partyId) { it.copy(language = language) }
     }
 
     suspend fun updatePartyQuietHoursOverride(partyId: Long, override: Boolean) {
-        dao.updatePartyQuietHoursOverride(partyId, override)
+        syncEnqueuer.updatePartyFieldAtomic(partyId) { it.copy(quietHoursOverride = override) }
     }
 
     suspend fun mergeParties(primaryParty: PartyEntity, secondaryParty: PartyEntity): PartyEntity {
@@ -112,23 +114,15 @@ open class PartyRepository(
             isFavorite = primaryParty.isFavorite || secondaryParty.isFavorite,
             lastInteractionMillis = maxOf(primaryParty.lastInteractionMillis, secondaryParty.lastInteractionMillis)
         )
-        dao.insertParty(merged)
-
-        if (secondaryParty.partyId > 0L && primaryParty.partyId > 0L) {
-            dao.relinkTransactionsForPartyId(secondaryParty.partyId, primaryParty.partyId, primaryParty.name)
-            dao.relinkChatMessagesForPartyId(secondaryParty.partyId, primaryParty.partyId, primaryParty.name)
-            dao.relinkChatThreadsForPartyId(secondaryParty.partyId, primaryParty.partyId, primaryParty.name)
-            dao.deletePartyById(secondaryParty.partyId)
-        }
-        return merged
+        return syncEnqueuer.mergePartiesAtomic(merged, secondaryParty)
     }
 
     suspend fun deleteParty(party: PartyEntity) {
-        dao.deleteParty(party)
+        syncEnqueuer.deletePartyAtomic(party)
     }
 
     suspend fun deletePartyById(partyId: Long) {
-        dao.deletePartyById(partyId)
+        syncEnqueuer.deletePartyByIdAtomic(partyId)
     }
 
     suspend fun getPartyById(partyId: Long): PartyEntity? = dao.getPartyById(partyId)

@@ -17,6 +17,22 @@ interface TokenStore {
     fun isSignedIn(): Boolean
     fun getLastSyncTimestamp(): Long
     fun setLastSyncTimestamp(timestamp: Long)
+
+    fun getLastSyncCursor(): Long = 0L
+    fun setLastSyncCursor(cursor: Long) {}
+    fun isEmailVerifiedClaim(): Boolean = true
+    fun setEmailVerifiedClaim(verified: Boolean) {}
+    fun getLastSyncErrorCode(): String? = null
+    fun getLastSyncErrorMessage(): String? = null
+    fun getLastSyncErrorFix(): String? = null
+    fun getLastSyncErrorTimestamp(): Long = 0L
+    fun setLastSyncError(
+        code: String?,
+        message: String?,
+        fix: String?,
+        timestamp: Long = System.currentTimeMillis()
+    ) {}
+    fun clearLastSyncError() {}
 }
 
 class EncryptedTokenStore(
@@ -35,6 +51,12 @@ class EncryptedTokenStore(
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_CLOUD_SYNC_ENABLED = "cloud_sync_enabled"
         private const val KEY_LAST_SYNC_TIMESTAMP = "last_sync_timestamp"
+        private const val KEY_LAST_SYNC_CURSOR = "last_sync_cursor"
+        private const val KEY_EMAIL_VERIFIED_CLAIM = "email_verified_claim"
+        private const val KEY_LAST_SYNC_ERROR_CODE = "last_sync_error_code"
+        private const val KEY_LAST_SYNC_ERROR_MESSAGE = "last_sync_error_message"
+        private const val KEY_LAST_SYNC_ERROR_FIX = "last_sync_error_fix"
+        private const val KEY_LAST_SYNC_ERROR_TIMESTAMP = "last_sync_error_timestamp"
     }
 
     override fun getAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
@@ -81,6 +103,12 @@ class EncryptedTokenStore(
             .remove(KEY_EMAIL)
             .putBoolean(KEY_CLOUD_SYNC_ENABLED, false)
             .remove(KEY_LAST_SYNC_TIMESTAMP)
+            .remove(KEY_LAST_SYNC_CURSOR)
+            .remove(KEY_EMAIL_VERIFIED_CLAIM)
+            .remove(KEY_LAST_SYNC_ERROR_CODE)
+            .remove(KEY_LAST_SYNC_ERROR_MESSAGE)
+            .remove(KEY_LAST_SYNC_ERROR_FIX)
+            .remove(KEY_LAST_SYNC_ERROR_TIMESTAMP)
             .commit()
     }
 
@@ -92,5 +120,52 @@ class EncryptedTokenStore(
 
     override fun setLastSyncTimestamp(timestamp: Long) {
         prefs.edit().putLong(KEY_LAST_SYNC_TIMESTAMP, timestamp).commit()
+    }
+
+    override fun getLastSyncCursor(): Long = prefs.getLong(KEY_LAST_SYNC_CURSOR, 0L)
+
+    override fun setLastSyncCursor(cursor: Long) {
+        prefs.edit().putLong(KEY_LAST_SYNC_CURSOR, cursor).commit()
+    }
+
+    override fun isEmailVerifiedClaim(): Boolean = prefs.getBoolean(KEY_EMAIL_VERIFIED_CLAIM, true)
+
+    override fun setEmailVerifiedClaim(verified: Boolean) {
+        prefs.edit().putBoolean(KEY_EMAIL_VERIFIED_CLAIM, verified).commit()
+    }
+
+    override fun getLastSyncErrorCode(): String? = prefs.getString(KEY_LAST_SYNC_ERROR_CODE, null)
+
+    override fun getLastSyncErrorMessage(): String? = prefs.getString(KEY_LAST_SYNC_ERROR_MESSAGE, null)
+
+    override fun getLastSyncErrorFix(): String? = prefs.getString(KEY_LAST_SYNC_ERROR_FIX, null)
+
+    override fun getLastSyncErrorTimestamp(): Long = prefs.getLong(KEY_LAST_SYNC_ERROR_TIMESTAMP, 0L)
+
+    override fun setLastSyncError(
+        code: String?,
+        message: String?,
+        fix: String?,
+        timestamp: Long
+    ) {
+        if (code.isNullOrBlank()) {
+            clearLastSyncError()
+            return
+        }
+        prefs.edit()
+            .putString(KEY_LAST_SYNC_ERROR_CODE, code)
+            .putString(KEY_LAST_SYNC_ERROR_MESSAGE, message ?: "")
+            .putString(KEY_LAST_SYNC_ERROR_FIX, fix ?: "")
+            .putLong(KEY_LAST_SYNC_ERROR_TIMESTAMP, timestamp)
+            .commit()
+    }
+
+    override fun clearLastSyncError() {
+        prefs.edit()
+            .remove(KEY_LAST_SYNC_ERROR_CODE)
+            .remove(KEY_LAST_SYNC_ERROR_MESSAGE)
+            .remove(KEY_LAST_SYNC_ERROR_FIX)
+            .remove(KEY_LAST_SYNC_ERROR_TIMESTAMP)
+            .commit()
     }
 }

@@ -14,9 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,18 +33,45 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jyotirmoyb.udhaar.R
+
+/**
+ * Email/password authentication is disabled until enabled in Firebase Console.
+ * Flip to `true` to restore email/password sign-in, sign-up, and password reset UI.
+ */
+internal const val EMAIL_PASSWORD_AUTH_ENABLED: Boolean = false
 
 internal enum class SparkAuthUiMode {
     SIGNUP,
     SIGNIN,
     PASSWORD_RESET
+}
+
+@Composable
+internal fun GoogleGMarkBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(Color.White),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_google_g),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp)
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -56,11 +88,13 @@ internal fun AccountSignedOutPanel(
     onContactPhoneChange: (String) -> Unit,
     onGoogleSignIn: () -> Unit,
     onSendPasswordReset: () -> Unit,
-    onSubmitEmailAuth: () -> Unit
+    onSubmitEmailAuth: () -> Unit,
+    emailPasswordAuthEnabled: Boolean = EMAIL_PASSWORD_AUTH_ENABLED,
+    localItemsPreviewCount: Int = 0
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -68,16 +102,18 @@ internal fun AccountSignedOutPanel(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = when (authMode) {
-                    SparkAuthUiMode.SIGNUP -> stringResource(R.string.account_sign_up_heading)
-                    SparkAuthUiMode.SIGNIN -> stringResource(R.string.account_sign_in_heading)
-                    SparkAuthUiMode.PASSWORD_RESET -> stringResource(R.string.account_reset_password_heading)
+                text = when {
+                    !emailPasswordAuthEnabled -> stringResource(R.string.account_sign_in_heading)
+                    authMode == SparkAuthUiMode.SIGNUP -> stringResource(R.string.account_sign_up_heading)
+                    authMode == SparkAuthUiMode.SIGNIN -> stringResource(R.string.account_sign_in_heading)
+                    else -> stringResource(R.string.account_reset_password_heading)
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(end = 8.dp)
             )
-            if (authMode != SparkAuthUiMode.PASSWORD_RESET) {
+            if (emailPasswordAuthEnabled && authMode != SparkAuthUiMode.PASSWORD_RESET) {
                 TextButton(
                     onClick = {
                         onAuthModeChange(
@@ -98,6 +134,50 @@ internal fun AccountSignedOutPanel(
                     )
                 }
             }
+        }
+
+        if (!emailPasswordAuthEnabled) {
+            Button(
+                onClick = onGoogleSignIn,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("btn_google_credential_signin"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    GoogleGMarkBadge()
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.account_continue_with_google),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (localItemsPreviewCount > 0) {
+                Text(
+                    text = stringResource(R.string.cloud_gate_local_sync_preview_fmt, localItemsPreviewCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("google_signin_local_preview_text")
+                )
+            }
+            return@Column
         }
 
         OutlinedButton(

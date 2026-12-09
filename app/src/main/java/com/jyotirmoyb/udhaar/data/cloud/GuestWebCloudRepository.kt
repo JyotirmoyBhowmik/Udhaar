@@ -177,24 +177,33 @@ open class GuestWebCloudRepository @Inject constructor(
 
         val normalizedCurrency = if (currency.equals("NPR", ignoreCase = true)) "NPR" else "INR"
         val normalizedRole = if (counterpartyRole.equals("LENDER", ignoreCase = true)) "LENDER" else "BORROWER"
-        val safeNote = if (allowNote && note.isNotBlank()) note.trim().take(500) else null
+        val clampBytes = com.jyotirmoyb.udhaar.sync.FirestoreSyncTransport::clampUtf8Bytes
+        val safeNote = if (allowNote && note.isNotBlank()) clampBytes(note.trim(), 500) else null
+        val resolvedLenderPhone = clampBytes(
+            (if (normalizedRole == "LENDER") intendedPhone else creatorPhone).trim(), 32
+        ).ifBlank { null }
+        val resolvedBorrowerPhone = clampBytes(
+            (if (normalizedRole == "LENDER") creatorPhone else intendedPhone).trim(), 32
+        ).ifBlank { null }
 
         val docData = mutableMapOf<String, Any?>(
             "schemaVersion" to 1L,
             "ownerUid" to currentUser.uid,
-            "recordId" to recordId.take(128),
+            "recordId" to clampBytes(recordId, 128),
             "status" to "ACTIVE",
             "createdAtMs" to now,
             "updatedAtMs" to now,
             "expiresAtMs" to expiresAt,
             "allowedActions" to finalAllowedActions,
-            "borrowerDisplayName" to borrowerName.take(120),
-            "lenderDisplayName" to lenderName.take(120),
-            "principalPaise" to principalAmountPaise,
-            "paidPaise" to amountPaidPaise,
+            "borrowerDisplayName" to clampBytes(borrowerName, 120),
+            "lenderDisplayName" to clampBytes(lenderName, 120),
+            "borrowerPhone" to resolvedBorrowerPhone,
+            "lenderPhone" to resolvedLenderPhone,
+            "principalPaise" to principalAmountPaise.coerceAtLeast(0L),
+            "paidPaise" to amountPaidPaise.coerceAtLeast(0L),
             "payableAmountPaise" to payableAmount,
             "dueDateMs" to expiryDateMillis,
-            "lenderUpiId" to if (showUpiQr && lenderUpiId.isNotBlank()) lenderUpiId.trim().take(128) else null,
+            "lenderUpiId" to if (showUpiQr && lenderUpiId.isNotBlank()) clampBytes(lenderUpiId.trim(), 128) else null,
             "verificationLevel" to verificationLevel,
             "expectedGuestEmailHash" to emailHash,
             "allowScreenshotProof" to allowAttachments,
@@ -345,24 +354,32 @@ open class GuestWebCloudRepository @Inject constructor(
             }
 
             val now = System.currentTimeMillis()
-            firestore.collection("guestLinks")
-                .document(resolvedLinkId)
-                .set(
-                    mapOf(
-                        "ownerUid" to currentUser.uid,
-                        "status" to "REVOKED",
-                        "revokedAtMs" to now,
-                        "updatedAtMs" to now
-                    ),
-                    SetOptions.merge()
-                )
-                .await()
+            try {
+                firestore.collection("guestLinks")
+                    .document(resolvedLinkId)
+                    .update(
+                        mapOf(
+                            "status" to "REVOKED",
+                            "revokedAtMs" to now,
+                            "updatedAtMs" to now
+                        )
+                    )
+                    .await()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                    // Document was already deleted/cleaned up — link is effectively revoked
+                    return@withContext true
+                }
+                throw e
+            }
 
             val verifySnap = try {
                 firestore.collection("guestLinks")
                     .document(resolvedLinkId)
                     .get(Source.SERVER)
                     .await()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
                     SafeLogger.w("GuestWebCloudRepo", "Daily Firestore quota reached during revoke verify")
@@ -373,7 +390,9 @@ open class GuestWebCloudRepository @Inject constructor(
                 return@withContext false
             }
 
-            verifySnap.exists() && verifySnap.getString("status") == "REVOKED"
+            !verifySnap.exists() || verifySnap.getString("status") == "REVOKED"
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
                 SafeLogger.w("GuestWebCloudRepo", "Daily Firestore write quota reached during revoke")
@@ -533,12 +552,16 @@ open class GuestWebCloudRepository @Inject constructor(
         val ownerUid = snap.getString("ownerUid").orEmpty()
         val lenderName = snap.getString("lenderDisplayName").orEmpty().ifBlank { "Lender" }
         val borrowerName = snap.getString("borrowerDisplayName").orEmpty().ifBlank { "Borrower" }
+        val lenderPhone = snap.getString("lenderPhone").orEmpty().trim()
+        val borrowerPhone = snap.getString("borrowerPhone").orEmpty().trim()
         val counterpartyRole = snap.getString("counterpartyRole").orEmpty()
         val creatorRole = if (counterpartyRole.equals("LENDER", ignoreCase = true)) {
             com.jyotirmoyb.udhaar.data.TransactionType.TAKEN
         } else {
             com.jyotirmoyb.udhaar.data.TransactionType.GIVEN
         }
+        val creatorPhone = if (creatorRole == com.jyotirmoyb.udhaar.data.TransactionType.GIVEN) lenderPhone else borrowerPhone
+        val counterpartyPhone = if (creatorRole == com.jyotirmoyb.udhaar.data.TransactionType.GIVEN) borrowerPhone else lenderPhone
         val principalPaise = snap.getLong("principalPaise") ?: 0L
         val principalRupees = com.jyotirmoyb.udhaar.util.InterestCalculator.paiseToRupees(principalPaise)
         val currencyCode = snap.getString("currency").orEmpty().ifBlank { "INR" }
@@ -567,8 +590,8 @@ open class GuestWebCloudRepository @Inject constructor(
                 creatorRole = creatorRole,
                 lenderName = lenderName,
                 borrowerName = borrowerName,
-                creatorPhone = "",
-                counterpartyPhone = "",
+                creatorPhone = creatorPhone,
+                counterpartyPhone = counterpartyPhone,
                 principalAmount = principalRupees,
                 currencyCode = currencyCode,
                 startDateMillis = createdAtMs,

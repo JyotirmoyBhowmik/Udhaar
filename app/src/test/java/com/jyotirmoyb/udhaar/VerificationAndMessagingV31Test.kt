@@ -501,7 +501,12 @@ class VerificationAndMessagingV31Test {
             BuildConfig.REQUIRE_CLOUD_VERIFICATION
         )
         composeRule.onNode(hasText(context.getString(R.string.cloud_gate_optional_title))).assertExists()
+        composeRule.onNode(hasTestTag("cloud_gate_benefits_card")).assertExists()
         composeRule.onNode(hasText("100", substring = true)).assertDoesNotExist()
+        composeRule.onNode(hasTestTag("btn_google_credential_signin")).assertExists()
+        composeRule.onNode(hasTestTag("account_email_input")).assertDoesNotExist()
+        composeRule.onNode(hasTestTag("account_password_input")).assertDoesNotExist()
+        composeRule.onNode(hasTestTag("btn_submit_email_auth")).assertDoesNotExist()
         composeRule.onNode(hasTestTag("cloud_gate_skip_local_btn")).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue("Skip button should invoke onSkipLocalOnly", skipped)
@@ -647,6 +652,59 @@ class VerificationAndMessagingV31Test {
         composeRule.waitForIdle()
         composeRule.onNode(hasTestTag("delete_transaction_button")).assertExists()
         composeRule.onNode(hasTestTag("edit_transaction_button")).assertDoesNotExist()
+    }
+
+    @Test
+    fun smartOverdueDigest_and_quickRecordPaymentDialog_supportOneTapKhataFlow() {
+        var selectedFilter: LedgerFilter? = null
+        var recordedAmount: Double? = null
+        var recordedMode: PaymentMode? = null
+        val tx = UdhaarTransaction(
+            id = 88L,
+            transactionType = TransactionType.GIVEN,
+            partyName = "Suman Das",
+            phoneNumber = "+919876543210",
+            currency = CurrencyType.INR,
+            principalAmountPaise = 250_000L,
+            amountPaidPaise = 50_000L,
+            paymentMode = PaymentMode.UPI
+        )
+        val summary = InterestCalculator.calculate(tx)
+
+        composeRule.setContent {
+            UdhaarTheme {
+                com.jyotirmoyb.udhaar.ui.components.NeedsAttentionStrip(
+                    overdueCount = 2,
+                    dueTodayCount = 1,
+                    waitingConfirmationCount = 3,
+                    overdueTotalFormatted = "₹4,500",
+                    selectedFilter = LedgerFilter.ALL,
+                    onFilterSelect = { selectedFilter = it },
+                    onDismiss = {}
+                )
+                com.jyotirmoyb.udhaar.ui.components.QuickRecordPaymentDialog(
+                    summary = summary,
+                    onDismiss = {},
+                    onSavePayment = { _, amount, mode ->
+                        recordedAmount = amount
+                        recordedMode = mode
+                    }
+                )
+            }
+        }
+
+        composeRule.onNode(hasTestTag("digest_chip_overdue")).assertExists()
+        composeRule.onNode(hasTestTag("digest_chip_due_today")).assertExists()
+        composeRule.onNode(hasTestTag("digest_chip_waiting")).assertExists().performClick()
+        composeRule.waitForIdle()
+        assertEquals(LedgerFilter.NEEDS_CONFIRMATION, selectedFilter)
+
+        composeRule.onNode(hasTestTag("quick_record_payment_dialog")).assertExists()
+        composeRule.onNode(hasTestTag("quick_payment_mode_cash")).performClick()
+        composeRule.onNode(hasTestTag("quick_payment_save_button")).performClick()
+        composeRule.waitForIdle()
+        assertEquals(2000.0, recordedAmount ?: 0.0, 0.01)
+        assertEquals(PaymentMode.CASH, recordedMode)
     }
 
     private class FakeRealtimeChatCloudRepository(

@@ -74,6 +74,7 @@ private class FakeSparkAuthController(
     var verificationEmailsSent = 0
     var passwordResetEmailsSentTo: String? = null
     var lastReauthEmail: String? = null
+    var googleReauthCount = 0
     var deletedCloudDataForUid: String? = null
     var deletedLinkIds: List<String> = emptyList()
 
@@ -138,7 +139,9 @@ private class FakeSparkAuthController(
         lastReauthEmail = email
     }
 
-    override suspend fun reauthenticateWithGoogle(context: Context) {}
+    override suspend fun reauthenticateWithGoogle(context: Context) {
+        googleReauthCount++
+    }
 
     override suspend fun deleteCloudData(uid: String, knownLinkIds: List<String>) {
         deletedCloudDataForUid = uid
@@ -175,9 +178,10 @@ class AccountAndWebAccessSectionTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun emailSignUp_sendsVerificationEmail_andKeepsCloudSyncDisabledUntilVerified() {
+    fun googleSignIn_hidesEmailPasswordUi_andEnablesCloudSync() {
         val fakeAuth = FakeSparkAuthController()
         val tokenStore = FakeTokenStore()
+        var consentState = false
 
         composeRule.setContent {
             MaterialTheme {
@@ -185,57 +189,61 @@ class AccountAndWebAccessSectionTest {
                     AccountAndWebAccessSection(
                         dao = null,
                         tokenStoreOverride = tokenStore,
-                        authControllerOverride = fakeAuth
+                        authControllerOverride = fakeAuth,
+                        cloudVerificationConsent = consentState,
+                        onCloudVerificationConsentChange = { consentState = it },
+                        onOpenReceivedVerificationLink = {}
                     )
                 }
             }
         }
 
-        // Expand collapsible Account & Web Access section
+        // Live status pill is visible directly on the unified Account & Cloud Sync card header
+        composeRule.onNodeWithTag("account_cloud_status_pill", useUnmergedTree = true).assertIsDisplayed()
+
+        // Expand collapsible Account & Cloud Sync section
         composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Switch from Sign In to Sign Up mode
-        composeRule.onNodeWithTag("btn_toggle_auth_mode").performScrollTo().performClick()
+        // Unified two-party verification controls are consolidated inside this single section
+        composeRule.onNodeWithTag("cloud_verification_consent_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_open_verification_link_input").performScrollTo().assertIsDisplayed()
+
+        // Email/password inputs and toggles are hidden while disabled
+        composeRule.onNodeWithTag("btn_toggle_auth_mode").assertDoesNotExist()
+        composeRule.onNodeWithTag("account_email_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("account_password_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_forgot_password").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_submit_email_auth").assertDoesNotExist()
+
+        // Sign in with Google auto-enables Cloud Sync immediately
+        composeRule.onNodeWithTag("btn_google_credential_signin").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("account_email_input").performScrollTo().performTextInput("asha@example.com")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("account_password_input").performScrollTo().performTextInput("Secret123456")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_submit_email_auth").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        assertEquals("uid_google_1", tokenStore.getUserId())
+        assertEquals("lender@gmail.com", tokenStore.getEmail())
+        assertTrue("Fresh verified Google sign-in must auto-enable Cloud Sync", tokenStore.isCloudSyncEnabled())
 
-        assertEquals(1, fakeAuth.verificationEmailsSent)
-        assertEquals("uid_email_1", tokenStore.getUserId())
-        assertEquals("asha@example.com", tokenStore.getEmail())
-        assertFalse("Cloud sync must remain off while email is unverified", tokenStore.isCloudSyncEnabled())
-
-        // Cloud sync switch is disabled until email is verified
-        composeRule.onNodeWithTag("switch_cloud_sync").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithTag("btn_resend_verification_email").performScrollTo().assertIsDisplayed()
-
-        // Mark user email verified in Firebase and click "I've verified my email"
-        fakeAuth.current = fakeAuth.current?.copy(isEmailVerified = true)
-        composeRule.onNodeWithTag("btn_refresh_verification_status").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        // Now Cloud Sync switch is enabled and can be toggled on
+        // Verified Google account can toggle Cloud Sync off and back on
         composeRule.onNodeWithTag("switch_cloud_sync").performScrollTo().assertIsEnabled()
         composeRule.onNodeWithTag("switch_cloud_sync").performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertTrue("Cloud sync must enable once email is verified", tokenStore.isCloudSyncEnabled())
+        assertFalse("Cloud sync switch should turn off when toggled", tokenStore.isCloudSyncEnabled())
+
+        composeRule.onNodeWithTag("switch_cloud_sync").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue("Cloud sync switch should turn back on when toggled", tokenStore.isCloudSyncEnabled())
     }
 
     @Test
-    fun verifiedSession_supportsPasswordReset_andReauthentication() {
+    fun verifiedSession_reauthentication_hidesPasswordField_andUsesGoogle() {
         val fakeAuth = FakeSparkAuthController(
             current = SparkAuthSession(
                 uid = "uid_verified_2",
-                email = "ravi@example.com",
+                email = "ravi@gmail.com",
                 displayName = "Ravi",
                 isEmailVerified = true,
-                providerId = "password",
+                providerId = "google.com",
                 idToken = "token_verified_2"
             )
         )
@@ -257,15 +265,15 @@ class AccountAndWebAccessSectionTest {
         composeRule.onNodeWithTag("settings_account_web_section_header").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Open re-authenticate panel and verify password re-auth
+        // Open re-authenticate panel: password input is hidden, Google re-auth succeeds
         composeRule.onNodeWithTag("btn_open_reauth").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reauth_password_input").performScrollTo().performTextInput("MyPass123456")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_confirm_reauth").performScrollTo().performClick()
+        composeRule.onNodeWithTag("reauth_password_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_confirm_reauth").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_reauth_google").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals("ravi@example.com", fakeAuth.lastReauthEmail)
+        assertEquals(1, fakeAuth.googleReauthCount)
     }
 
     @Test

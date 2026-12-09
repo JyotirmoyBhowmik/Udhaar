@@ -16,6 +16,7 @@ import com.jyotirmoyb.udhaar.data.cloud.CloudSharedRecord
 import com.jyotirmoyb.udhaar.data.cloud.CloudUserProfile
 import com.jyotirmoyb.udhaar.data.cloud.VerificationCloudRepository
 import com.jyotirmoyb.udhaar.security.EncryptedStorageManager
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.AuditTrailHelper
 import com.jyotirmoyb.udhaar.util.CloudSyncHelper
 import com.jyotirmoyb.udhaar.util.VerificationCryptoHelper
@@ -29,7 +30,8 @@ open class VerificationRepository(
     private val dao: UdhaarDao,
     private val settingsRepository: SettingsRepository,
     private val cloudRepository: VerificationCloudRepository? = null,
-    @ApplicationContext private val context: Context? = null
+    @ApplicationContext private val context: Context? = null,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     suspend fun prepareVerificationShare(transaction: UdhaarTransaction): Pair<UdhaarTransaction, String> {
         val settings = settingsRepository.userSettings.first()
@@ -62,15 +64,23 @@ open class VerificationRepository(
             else -> transaction.verificationStatus
         }
 
+        val partyPhone = transaction.phoneNumber.ifBlank {
+            transaction.partyId?.let { dao.getPartyById(it)?.phoneNumber }.orEmpty()
+        }.trim()
+        val myPhone = settings.phoneNumber.trim()
+        val lenderPhone = if (transaction.transactionType == TransactionType.GIVEN) myPhone else partyPhone
+        val borrowerPhone = if (transaction.transactionType == TransactionType.GIVEN) partyPhone else myPhone
+
         val updatedTx = transaction.copy(
             remoteId = remoteId,
             shareToken = shareToken,
+            phoneNumber = partyPhone,
             lenderName = lender,
             borrowerName = borrower,
             contentHash = hash,
             verificationStatus = nextStatus
         )
-        dao.updateTransaction(updatedTx)
+        syncEnqueuer.updateRecordAtomic(updatedTx)
 
         val existingAudit = dao.getAuditTrailForTransactionSnapshot(transaction.id)
         if (existingAudit.none { it.eventType == AuditEventType.SHARED && it.contentHashSnapshot == hash }) {
@@ -105,6 +115,8 @@ open class VerificationRepository(
                     participantUids = participants,
                     lenderName = lender,
                     borrowerName = borrower,
+                    lenderPhone = lenderPhone,
+                    borrowerPhone = borrowerPhone,
                     creatorRole = updatedTx.transactionType.name,
                     currency = updatedTx.currency.code,
                     principalAmount = updatedTx.principalAmount,
@@ -150,8 +162,8 @@ open class VerificationRepository(
             creatorRole = updatedTx.transactionType,
             lenderName = lender,
             borrowerName = borrower,
-            creatorPhone = settings.phoneNumber,
-            counterpartyPhone = updatedTx.phoneNumber,
+            creatorPhone = myPhone,
+            counterpartyPhone = partyPhone,
             principalAmount = updatedTx.principalAmount,
             currencyCode = updatedTx.currency.code,
             startDateMillis = updatedTx.startDateMillis,
@@ -233,8 +245,10 @@ open class VerificationRepository(
             } else {
                 existing.partyName
             }
+            val backfilledPhone = existing.phoneNumber.ifBlank { payload.creatorPhone.trim() }
             val updated = existing.copy(
                 partyName = updatedPartyName,
+                phoneNumber = backfilledPhone,
                 verificationStatus = newStatus,
                 verifiedAtMillis = if (confirm) nowMillis else existing.verifiedAtMillis,
                 needsMyConfirmation = false,
@@ -244,7 +258,19 @@ open class VerificationRepository(
                 lenderName = effectiveLenderName,
                 borrowerName = effectiveBorrowerName
             )
-            dao.updateTransaction(updated)
+            syncEnqueuer.updateRecordAtomic(updated)
+            val existingParty = existing.partyId?.let { dao.getPartyById(it) } ?: dao.getPartyByName(updatedPartyName)
+            if (existingParty != null && (
+                (existingParty.phoneNumber.isBlank() && payload.creatorPhone.isNotBlank()) ||
+                (existingParty.linkedUserId.isBlank() && payload.creatorUserId.isNotBlank())
+            )) {
+                syncEnqueuer.savePartyAtomic(
+                    existingParty.copy(
+                        phoneNumber = existingParty.phoneNumber.ifBlank { payload.creatorPhone.trim() },
+                        linkedUserId = existingParty.linkedUserId.ifBlank { payload.creatorUserId }
+                    )
+                )
+            }
             updated
         } else {
             val mirroredType = if (payload.creatorRole == TransactionType.GIVEN) {
@@ -253,27 +279,35 @@ open class VerificationRepository(
                 TransactionType.GIVEN
             }
             val counterpartyName = resolvedCounterpartyName
-            val counterpartyPhone = payload.creatorPhone
+            val counterpartyPhone = payload.creatorPhone.trim()
 
             val linkedParty = dao.getPartyByName(counterpartyName)
-            val partyId = if (linkedParty != null) {
-                if (linkedParty.linkedUserId.isBlank() && payload.creatorUserId.isNotBlank()) {
-                    dao.updateParty(linkedParty.copy(linkedUserId = payload.creatorUserId))
+            var partyToInsert: PartyEntity? = null
+            var partyToUpdate: PartyEntity? = null
+            var existingPartySyncId = ""
+            val resolvedPartyId: Long? = if (linkedParty != null) {
+                existingPartySyncId = linkedParty.syncId
+                val needsLinkUpdate = linkedParty.linkedUserId.isBlank() && payload.creatorUserId.isNotBlank()
+                val needsPhoneUpdate = linkedParty.phoneNumber.isBlank() && counterpartyPhone.isNotBlank()
+                if (needsLinkUpdate || needsPhoneUpdate) {
+                    partyToUpdate = linkedParty.copy(
+                        linkedUserId = linkedParty.linkedUserId.ifBlank { payload.creatorUserId },
+                        phoneNumber = linkedParty.phoneNumber.ifBlank { counterpartyPhone }
+                    )
                 }
                 linkedParty.partyId
             } else {
-                dao.insertParty(
-                    PartyEntity(
-                        name = counterpartyName,
-                        phoneNumber = counterpartyPhone,
-                        linkedUserId = payload.creatorUserId,
-                        preferredCurrency = currency
-                    )
+                partyToInsert = PartyEntity(
+                    name = counterpartyName,
+                    phoneNumber = counterpartyPhone,
+                    linkedUserId = payload.creatorUserId,
+                    preferredCurrency = currency
                 )
+                null
             }
 
             val mirroredTx = UdhaarTransaction(
-                partyId = partyId,
+                partyId = resolvedPartyId,
                 transactionType = mirroredType,
                 partyName = counterpartyName,
                 phoneNumber = counterpartyPhone,
@@ -300,7 +334,14 @@ open class VerificationRepository(
                 lenderName = effectiveLenderName,
                 borrowerName = effectiveBorrowerName
             )
-            val newId = dao.insertTransaction(mirroredTx)
+            val newId = syncEnqueuer.saveRecordAtomic(
+                preparedTx = mirroredTx,
+                existingTx = null,
+                auditEntry = null,
+                partyToInsert = partyToInsert,
+                partyToUpdate = partyToUpdate,
+                existingPartySyncId = existingPartySyncId
+            )
             AuditTrailHelper.appendLocalAuditEvent(
                 dao = dao,
                 transactionId = newId,
@@ -310,7 +351,7 @@ open class VerificationRepository(
                 summaryText = "$myName opened shared verification link from $counterpartyName",
                 contentHashSnapshot = canonicalHash
             )
-            mirroredTx.copy(id = newId)
+            dao.getTransactionById(newId) ?: mirroredTx.copy(id = newId)
         }
 
         AuditTrailHelper.appendLocalAuditEvent(
@@ -379,7 +420,7 @@ open class VerificationRepository(
             needsMyConfirmation = false,
             disputeReason = if (confirm) "" else disputeReason.trim()
         )
-        dao.updateTransaction(updated)
+        syncEnqueuer.updateRecordAtomic(updated)
 
         AuditTrailHelper.appendLocalAuditEvent(
             dao = dao,
@@ -426,7 +467,7 @@ open class VerificationRepository(
                 upiId = profile.upiId.trim().ifBlank { existingParty.upiId },
                 phoneNumber = profile.phoneNumber.trim().ifBlank { existingParty.phoneNumber }
             )
-            dao.updateParty(updated)
+            syncEnqueuer.savePartyAtomic(updated)
             updated
         } else {
             val newParty = PartyEntity(
@@ -435,7 +476,7 @@ open class VerificationRepository(
                 upiId = profile.upiId.trim(),
                 preferredCurrency = CurrencyType.INR
             )
-            val newId = dao.insertParty(newParty)
+            val newId = syncEnqueuer.savePartyAtomic(newParty)
             newParty.copy(partyId = newId)
         }
     }

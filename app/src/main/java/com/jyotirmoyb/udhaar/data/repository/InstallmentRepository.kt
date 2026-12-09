@@ -1,6 +1,7 @@
 package com.jyotirmoyb.udhaar.data.repository
 
 import com.jyotirmoyb.udhaar.data.AuditEventType
+import com.jyotirmoyb.udhaar.data.AuditTrailEntry
 import com.jyotirmoyb.udhaar.data.Installment
 import com.jyotirmoyb.udhaar.data.InstallmentPlan
 import com.jyotirmoyb.udhaar.data.InstallmentPlanStatus
@@ -9,6 +10,7 @@ import com.jyotirmoyb.udhaar.data.UdhaarDao
 import com.jyotirmoyb.udhaar.data.UdhaarTransaction
 import com.jyotirmoyb.udhaar.data.VerificationStatus
 import com.jyotirmoyb.udhaar.data.cloud.VerificationCloudRepository
+import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
 import com.jyotirmoyb.udhaar.util.AllocationResult
 import com.jyotirmoyb.udhaar.util.AuditTrailHelper
 import com.jyotirmoyb.udhaar.util.InstallmentCalculator
@@ -28,7 +30,8 @@ import javax.inject.Singleton
 open class InstallmentRepository @Inject constructor(
     private val dao: UdhaarDao,
     private val settingsRepository: SettingsRepository,
-    private val cloudRepository: VerificationCloudRepository? = null
+    private val cloudRepository: VerificationCloudRepository? = null,
+    private val syncEnqueuer: SyncEnqueuer = SyncEnqueuer(dao)
 ) {
     val allInstallmentPlans: Flow<List<InstallmentPlan>> = dao.getAllInstallmentPlans()
     val allInstallments: Flow<List<Installment>> = dao.getAllInstallments()
@@ -55,36 +58,36 @@ open class InstallmentRepository @Inject constructor(
         val effectiveProfileName = myProfileName.trim()
             .takeUnless { VerificationCryptoHelper.isPlaceholderSelfName(it) }
             ?: settingsRepository.resolveSelfDisplayName(settings)
-        val existingPlan = dao.getInstallmentPlanForTransactionSnapshot(tx.id)
-        if (existingPlan != null) {
-            dao.deleteInstallmentsForPlan(existingPlan.id)
-            dao.deleteInstallmentPlanById(existingPlan.id)
-        }
+        val freshTx = (if (tx.id > 0L) dao.getTransactionById(tx.id) else null) ?: tx
+        val existingPlan = dao.getInstallmentPlanForTransactionSnapshot(freshTx.id)
 
-        val remoteId = plan.remotePlanId.ifBlank { "plan_${UUID.randomUUID().toString().replace("-", "").take(16)}" }
+        val remoteId = plan.remotePlanId.ifBlank {
+            existingPlan?.remotePlanId?.ifBlank { null }
+                ?: "plan_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        }
         val planToInsert = plan.copy(
             id = 0L,
-            transactionId = tx.id,
+            transactionId = freshTx.id,
             remotePlanId = remoteId,
+            syncId = plan.syncId.ifBlank { existingPlan?.syncId.orEmpty().ifBlank { remoteId } },
             status = InstallmentPlanStatus.ACTIVE
         )
-        val planId = dao.insertInstallmentPlan(planToInsert)
 
         val baseInstallments = draftInstallments.sortedBy { it.sequence }.map { draft ->
             Installment(
                 id = 0L,
-                planId = planId,
+                planId = 0L,
                 sequence = draft.sequence,
                 dueDate = draft.dueDateMillis,
                 amountDue = draft.amountDuePaise,
                 amountPaid = 0L,
                 status = InstallmentCalculator.computeInstallmentStatus(
-                    Installment(planId = planId, sequence = draft.sequence, dueDate = draft.dueDateMillis, amountDue = draft.amountDuePaise)
+                    Installment(planId = 0L, sequence = draft.sequence, dueDate = draft.dueDateMillis, amountDue = draft.amountDuePaise)
                 )
             )
         }
 
-        val existingPaidPaise = tx.amountPaidPaise
+        val existingPaidPaise = freshTx.amountPaidPaise
         val allocationOnSave = if (existingPaidPaise > 0L) {
             InstallmentCalculator.allocatePayment(
                 installments = baseInstallments,
@@ -94,47 +97,45 @@ open class InstallmentRepository @Inject constructor(
             AllocationResult(baseInstallments, 0L, false)
         }
         val installmentsToInsert = allocationOnSave.updatedInstallments
-        dao.insertInstallments(installmentsToInsert)
 
-        if (allocationOnSave.isPlanFullySettled) {
-            dao.updateInstallmentPlan(planToInsert.copy(id = planId, status = InstallmentPlanStatus.COMPLETED))
-        }
-
-        // Recompute content hash with plan included
         val computedHash = VerificationCryptoHelper.computeTransactionContentHash(
-            tx = tx,
+            tx = freshTx,
             myProfileName = effectiveProfileName,
-            plan = planToInsert.copy(id = planId),
+            plan = planToInsert,
             installments = installmentsToInsert
         )
 
-        val nextStatus = if (tx.verificationStatus == VerificationStatus.CONFIRMED ||
-            tx.verificationStatus == VerificationStatus.DISPUTED) {
+        val nextStatus = if (freshTx.verificationStatus == VerificationStatus.CONFIRMED ||
+            freshTx.verificationStatus == VerificationStatus.DISPUTED) {
             VerificationStatus.EDITED_AFTER_CONFIRM
         } else {
-            tx.verificationStatus
+            freshTx.verificationStatus
         }
 
-        dao.updateTransaction(
-            tx.copy(
-                contentHash = computedHash,
-                verificationStatus = nextStatus,
-                needsMyConfirmation = false
-            )
+        val updatedTx = freshTx.copy(
+            contentHash = computedHash,
+            verificationStatus = nextStatus,
+            needsMyConfirmation = false
         )
 
         val actor = effectiveProfileName
-        val totalFormatted = "${tx.currency.symbol}${InterestCalculator.formatPaise(plan.totalAmountDue)}"
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
+        val totalFormatted = "${freshTx.currency.symbol}${InterestCalculator.formatPaise(plan.totalAmountDue)}"
+        val auditEntry = AuditTrailEntry(
+            transactionId = freshTx.id,
             eventType = AuditEventType.EDITED,
             actorName = actor,
             summaryText = "$actor set up installment plan of ${plan.installmentCount} installments ($totalFormatted total)",
             contentHashSnapshot = computedHash
         )
 
-        return planId
+        return syncEnqueuer.saveInstallmentPlanAtomic(
+            existingPlan = existingPlan,
+            planToInsert = planToInsert,
+            installmentsToInsert = installmentsToInsert,
+            markCompleted = allocationOnSave.isPlanFullySettled,
+            updatedTx = updatedTx,
+            auditEntry = auditEntry
+        )
     }
 
     suspend fun applyPaymentToInstallments(
@@ -154,11 +155,12 @@ open class InstallmentRepository @Inject constructor(
             paidAtMillis = paidAtMillis
         )
 
-        dao.updateInstallments(result.updatedInstallments)
-
-        if (result.isPlanFullySettled) {
-            dao.updateInstallmentPlan(plan.copy(status = InstallmentPlanStatus.COMPLETED))
-        }
+        val targetStatus = if (result.isPlanFullySettled) InstallmentPlanStatus.COMPLETED else plan.status
+        val updatedPlan = plan.copy(status = targetStatus)
+        syncEnqueuer.updateInstallmentPlanAtomic(
+            plan = updatedPlan,
+            installments = result.updatedInstallments
+        )
 
         return result
     }
@@ -168,13 +170,21 @@ open class InstallmentRepository @Inject constructor(
         fromSequence: Int,
         toSequence: Int
     ): List<Installment> {
+        val plan = dao.getInstallmentPlanById(planId)
         val installments = dao.getInstallmentsForPlanSnapshot(planId)
         val updated = InstallmentCalculator.movePaymentBetweenInstallments(
             installments = installments,
             fromSequence = fromSequence,
             toSequence = toSequence
         )
-        dao.updateInstallments(updated)
+        if (plan != null) {
+            syncEnqueuer.updateInstallmentPlanAtomic(
+                plan = plan,
+                installments = updated
+            )
+        } else {
+            dao.updateInstallments(updated)
+        }
         return updated
     }
 
@@ -189,11 +199,12 @@ open class InstallmentRepository @Inject constructor(
             installments = installments,
             totalPaidPaise = totalPaidPaise
         )
-        dao.updateInstallments(result.updatedInstallments)
         val targetStatus = if (result.isPlanFullySettled) InstallmentPlanStatus.COMPLETED else InstallmentPlanStatus.ACTIVE
-        if (plan.status != targetStatus) {
-            dao.updateInstallmentPlan(plan.copy(status = targetStatus))
-        }
+        val updatedPlan = plan.copy(status = targetStatus)
+        syncEnqueuer.updateInstallmentPlanAtomic(
+            plan = updatedPlan,
+            installments = result.updatedInstallments
+        )
         return result
     }
 
@@ -204,6 +215,7 @@ open class InstallmentRepository @Inject constructor(
         proposerName: String
     ) {
         val plan = dao.getInstallmentPlanById(planId) ?: return
+        val installments = dao.getInstallmentsForPlanSnapshot(planId)
         val jsonArray = JSONArray()
         proposals.sortedBy { it.sequence }.forEach { draft ->
             val obj = JSONObject().apply {
@@ -214,24 +226,27 @@ open class InstallmentRepository @Inject constructor(
             jsonArray.put(obj)
         }
 
-        dao.updateInstallmentPlan(
-            plan.copy(
-                proposedScheduleJson = jsonArray.toString(),
-                scheduleProposalStatus = "PENDING"
-            )
+        val updatedPlan = plan.copy(
+            proposedScheduleJson = jsonArray.toString(),
+            scheduleProposalStatus = "PENDING"
         )
 
         val effectiveActor = proposerName.trim()
             .takeUnless { VerificationCryptoHelper.isPlaceholderSelfName(it) }
             ?: settingsRepository.resolveSelfDisplayName(settingsRepository.userSettings.first())
 
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
+        val auditEntry = AuditTrailEntry(
             transactionId = txId,
             eventType = AuditEventType.EXTENSION_REQUESTED,
             actorName = effectiveActor,
             summaryText = "$effectiveActor proposed a revised installment schedule",
             contentHashSnapshot = ""
+        )
+
+        syncEnqueuer.updateInstallmentPlanAtomic(
+            plan = updatedPlan,
+            installments = installments,
+            auditEntry = auditEntry
         )
     }
 
@@ -257,7 +272,6 @@ open class InstallmentRepository @Inject constructor(
             )
         }
 
-        dao.deleteInstallmentsForPlan(planId)
         val newInstallments = newDrafts.map { draft ->
             Installment(
                 id = 0L,
@@ -271,7 +285,6 @@ open class InstallmentRepository @Inject constructor(
                 )
             )
         }
-        dao.insertInstallments(newInstallments)
 
         val updatedPlan = plan.copy(
             installmentCount = newDrafts.size,
@@ -279,33 +292,38 @@ open class InstallmentRepository @Inject constructor(
             proposedScheduleJson = "",
             scheduleProposalStatus = "ACCEPTED"
         )
-        dao.updateInstallmentPlan(updatedPlan)
 
         val effectiveActor = actorName.trim()
             .takeUnless { VerificationCryptoHelper.isPlaceholderSelfName(it) }
             ?: settingsRepository.resolveSelfDisplayName(settingsRepository.userSettings.first())
 
+        val freshTx = (if (tx.id > 0L) dao.getTransactionById(tx.id) else null) ?: tx
         val newHash = VerificationCryptoHelper.computeTransactionContentHash(
-            tx = tx,
+            tx = freshTx,
             myProfileName = effectiveActor,
             plan = updatedPlan,
             installments = newInstallments
         )
 
-        dao.updateTransaction(
-            tx.copy(
-                contentHash = newHash,
-                verificationStatus = VerificationStatus.CONFIRMED
-            )
+        val updatedTx = freshTx.copy(
+            contentHash = newHash,
+            verificationStatus = VerificationStatus.CONFIRMED
         )
 
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
-            transactionId = tx.id,
+        val auditEntry = AuditTrailEntry(
+            transactionId = freshTx.id,
             eventType = AuditEventType.EXTENSION_ACCEPTED,
             actorName = effectiveActor,
             summaryText = "$effectiveActor accepted revised installment schedule",
             contentHashSnapshot = newHash
+        )
+
+        syncEnqueuer.updateInstallmentPlanAtomic(
+            plan = updatedPlan,
+            installments = newInstallments,
+            replaceInstallmentsForPlanId = planId,
+            updatedTx = updatedTx,
+            auditEntry = auditEntry
         )
     }
 
@@ -315,22 +333,25 @@ open class InstallmentRepository @Inject constructor(
         actorName: String
     ) {
         val plan = dao.getInstallmentPlanById(planId) ?: return
-        dao.updateInstallmentPlan(
-            plan.copy(
-                proposedScheduleJson = "",
-                scheduleProposalStatus = "DECLINED"
-            )
+        val installments = dao.getInstallmentsForPlanSnapshot(planId)
+        val updatedPlan = plan.copy(
+            proposedScheduleJson = "",
+            scheduleProposalStatus = "DECLINED"
         )
         val effectiveActor = actorName.trim()
             .takeUnless { VerificationCryptoHelper.isPlaceholderSelfName(it) }
             ?: settingsRepository.resolveSelfDisplayName(settingsRepository.userSettings.first())
-        AuditTrailHelper.appendLocalAuditEvent(
-            dao = dao,
+        val auditEntry = AuditTrailEntry(
             transactionId = txId,
             eventType = AuditEventType.EXTENSION_DECLINED,
             actorName = effectiveActor,
             summaryText = "$effectiveActor declined revised installment schedule",
             contentHashSnapshot = ""
+        )
+        syncEnqueuer.updateInstallmentPlanAtomic(
+            plan = updatedPlan,
+            installments = installments,
+            auditEntry = auditEntry
         )
     }
 }

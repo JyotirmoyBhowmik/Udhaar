@@ -22,7 +22,9 @@ internal data class DashboardLedgerCardCallbacks(
     val onSnoozeTransaction: (recordId: Long, days: Int) -> Unit,
     val onStopTransactionReminders: (recordId: Long) -> Unit,
     val onEnableTransactionReminders: (recordId: Long) -> Unit,
-    val onRequestExtension: (CalculatedUdhaarSummary) -> Unit
+    val onRequestExtension: (CalculatedUdhaarSummary) -> Unit,
+    val onQuickRecordPayment: (CalculatedUdhaarSummary) -> Unit = {},
+    val onShareVerificationLink: (CalculatedUdhaarSummary) -> Unit = {}
 )
 
 internal fun LazyListScope.dashboardPagedHistoryItems(
@@ -102,6 +104,16 @@ internal fun LazyItemScope.DashboardLedgerCardItem(
                     actionType = actionType,
                     onRequestExtension = callbacks.onRequestExtension
                 )
+            },
+            onQuickRecordPaymentClick = if (!summary.transaction.isSettled) {
+                { callbacks.onQuickRecordPayment(summary) }
+            } else {
+                null
+            },
+            onShareVerificationLinkClick = if (!summary.transaction.isSettled) {
+                { callbacks.onShareVerificationLink(summary) }
+            } else {
+                null
             }
         )
     }

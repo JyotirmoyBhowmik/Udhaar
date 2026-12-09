@@ -447,18 +447,30 @@ class RoomMigration12To13Test {
             }
         }
 
-        val repository = SyncRepository(dao = dao, outboxDao = outboxDao, transport = transport)
+        val syncEnqueuer = com.jyotirmoyb.udhaar.sync.SyncEnqueuer(dao = dao, deviceId = "test_device")
+        val ledgerRepository = com.jyotirmoyb.udhaar.data.repository.LedgerRepository(
+            dao = dao,
+            settingsRepository = com.jyotirmoyb.udhaar.data.repository.SettingsRepository(ApplicationProvider.getApplicationContext()),
+            syncEnqueuer = syncEnqueuer
+        )
+        val repository = SyncRepository(
+            dao = dao,
+            outboxDao = outboxDao,
+            transport = transport,
+            syncEnqueuer = syncEnqueuer
+        )
 
-        // 1. Optimistic write while offline
-        val createdTx = repository.createTransactionLocalFirst(
+        // 1. Optimistic write while offline through normal LedgerRepository write path
+        val txId = ledgerRepository.saveTransaction(
             UdhaarTransaction(partyName = "Local Customer", principalAmountPaise = 500000L)
         )
-        assertEquals(SyncStatus.LOCAL_ONLY, createdTx.syncStatus)
-        assertEquals(1, outboxDao.getTotalCount())
+        val createdTx = dao.getTransactionById(txId)!!
+        assertEquals(SyncStatus.PENDING_PUSH, createdTx.syncStatus)
+        assertEquals(2, outboxDao.getTotalCount()) // Auto-created person + record
 
         // 2. Drain outbox
         val drainedCount = repository.drainOutbox()
-        assertEquals(1, drainedCount)
+        assertEquals(2, drainedCount)
         assertEquals(0, outboxDao.getTotalCount())
 
         val syncedLocalTx = dao.getTransactionBySyncId(createdTx.syncId)

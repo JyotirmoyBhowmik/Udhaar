@@ -48,8 +48,17 @@ object RepositoryModule {
 
     @Provides
     @Singleton
-    fun providePartyRepository(dao: UdhaarDao): PartyRepository {
-        return PartyRepository(dao)
+    fun provideSyncEnqueuer(dao: UdhaarDao): com.jyotirmoyb.udhaar.sync.SyncEnqueuer {
+        return com.jyotirmoyb.udhaar.sync.SyncEnqueuer(dao)
+    }
+
+    @Provides
+    @Singleton
+    fun providePartyRepository(
+        dao: UdhaarDao,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
+    ): PartyRepository {
+        return PartyRepository(dao, syncEnqueuer)
     }
 
     @Provides
@@ -66,9 +75,10 @@ object RepositoryModule {
     fun provideInstallmentRepository(
         dao: UdhaarDao,
         settingsRepository: SettingsRepository,
-        cloudRepository: VerificationCloudRepository?
+        cloudRepository: VerificationCloudRepository?,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): InstallmentRepository {
-        return InstallmentRepository(dao, settingsRepository, cloudRepository)
+        return InstallmentRepository(dao, settingsRepository, cloudRepository, syncEnqueuer)
     }
 
     @Provides
@@ -77,9 +87,10 @@ object RepositoryModule {
         dao: UdhaarDao,
         settingsRepository: SettingsRepository,
         cloudRepository: VerificationCloudRepository?,
-        installmentRepository: InstallmentRepository
+        installmentRepository: InstallmentRepository,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): PaymentRepository {
-        return PaymentRepository(dao, settingsRepository, cloudRepository, installmentRepository)
+        return PaymentRepository(dao, settingsRepository, cloudRepository, installmentRepository, syncEnqueuer)
     }
 
     @Provides
@@ -88,9 +99,10 @@ object RepositoryModule {
         dao: UdhaarDao,
         settingsRepository: SettingsRepository,
         cloudRepository: VerificationCloudRepository?,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): LedgerRepository {
-        return LedgerRepository(dao, settingsRepository, cloudRepository, context)
+        return LedgerRepository(dao, settingsRepository, cloudRepository, context, syncEnqueuer)
     }
 
     @Provides
@@ -141,7 +153,8 @@ object RepositoryModule {
         paymentRepository: PaymentRepository,
         installmentRepository: InstallmentRepository,
         guestWebCloudRepository: com.jyotirmoyb.udhaar.data.cloud.GuestWebCloudRepository,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): com.jyotirmoyb.udhaar.data.repository.GuestWebRepository {
         return com.jyotirmoyb.udhaar.data.repository.GuestWebRepository(
             dao = dao,
@@ -149,7 +162,8 @@ object RepositoryModule {
             paymentRepository = paymentRepository,
             installmentRepository = installmentRepository,
             guestWebCloudRepository = guestWebCloudRepository,
-            context = context
+            context = context,
+            syncEnqueuer = syncEnqueuer
         )
     }
 
@@ -166,7 +180,8 @@ object RepositoryModule {
         backupRepository: BackupRepository,
         settingsRepository: SettingsRepository,
         guestWebRepository: com.jyotirmoyb.udhaar.data.repository.GuestWebRepository,
-        dao: UdhaarDao
+        dao: UdhaarDao,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): UdhaarRepository {
         return UdhaarRepository(
             ledgerRepository = ledgerRepository,
@@ -179,7 +194,8 @@ object RepositoryModule {
             backupRepository = backupRepository,
             settingsRepository = settingsRepository,
             guestWebRepository = guestWebRepository,
-            dao = dao
+            dao = dao,
+            syncEnqueuer = syncEnqueuer
         )
     }
 
@@ -208,14 +224,15 @@ object RepositoryModule {
         tokenStore: com.jyotirmoyb.udhaar.security.TokenStore,
         apiClient: com.jyotirmoyb.udhaar.sync.ApiClient,
         firestore: com.google.firebase.firestore.FirebaseFirestore?,
-        auth: com.google.firebase.auth.FirebaseAuth?
+        auth: com.google.firebase.auth.FirebaseAuth?,
+        syncEnqueuer: com.jyotirmoyb.udhaar.sync.SyncEnqueuer
     ): com.jyotirmoyb.udhaar.sync.SyncRepository {
         val transport: com.jyotirmoyb.udhaar.sync.SyncCloudTransport =
             if (com.jyotirmoyb.udhaar.BuildConfig.UDHAAR_TIER.equals("blaze", ignoreCase = true)) {
                 com.jyotirmoyb.udhaar.sync.HttpSyncCloudTransport(apiClient)
             } else {
-                com.jyotirmoyb.udhaar.sync.FirestoreSyncTransport(firestore, auth)
+                com.jyotirmoyb.udhaar.sync.FirestoreSyncTransport(firestore, auth, tokenStore)
             }
-        return com.jyotirmoyb.udhaar.sync.SyncRepository(dao, outboxDao, transport, tokenStore)
+        return com.jyotirmoyb.udhaar.sync.SyncRepository(dao, outboxDao, transport, tokenStore, syncEnqueuer)
     }
 }

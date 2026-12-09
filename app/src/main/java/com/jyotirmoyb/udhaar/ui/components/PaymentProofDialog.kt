@@ -100,13 +100,15 @@ fun PaymentProofDialog(
                     return@withContext
                 }
 
-                val doc = firestore.collection("guestLinks").document(linkId)
-                    .collection("actions").document("CLAIM_PAYMENT")
-                    .collection("proof").document("image")
-                    .get()
-                    .await()
+                val doc = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                    firestore.collection("guestLinks").document(linkId)
+                        .collection("actions").document("CLAIM_PAYMENT")
+                        .collection("proof").document("image")
+                        .get()
+                        .await()
+                }
 
-                if (!doc.exists()) {
+                if (doc == null || !doc.exists()) {
                     errorMessage = context.getString(R.string.proof_not_found)
                     isLoading = false
                     return@withContext
@@ -126,7 +128,7 @@ fun PaymentProofDialog(
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 
                 if (bmp == null) {
-                    errorMessage = "Unable to decode image"
+                    errorMessage = context.getString(R.string.proof_not_found)
                     isLoading = false
                     return@withContext
                 }
@@ -135,6 +137,8 @@ fun PaymentProofDialog(
                 proofMime = mime
                 proofBitmap = bmp
                 isLoading = false
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 SafeLogger.e("PaymentProofDialog", "Failed to load proof: ${e.javaClass.simpleName}")
                 errorMessage = context.getString(R.string.proof_not_found)

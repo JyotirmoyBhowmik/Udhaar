@@ -504,7 +504,8 @@ class UdhaarViewModel(
     fun setPeopleSearchQuery(query: String) = peopleViewModel.setPeopleSearchQuery(query)
     fun setTransactionSortOption(option: TransactionSortOption) = dashboardViewModel.setTransactionSortOption(option)
     fun setDateRangeFilter(filter: DateRangeFilter) = dashboardViewModel.setDateRangeFilter(filter)
-    fun completeOnboarding(pin: String, upiId: String, name: String) = settingsViewModel.completeOnboarding(pin, upiId, name)
+    fun completeOnboarding(pin: String, upiId: String, name: String, phoneNumber: String = "") =
+        settingsViewModel.completeOnboarding(pin, upiId, name, phoneNumber)
     fun dismissCoachMarks() = dashboardViewModel.dismissCoachMarks()
     fun toggleHideAmounts() = settingsViewModel.toggleHideAmounts()
     fun dismissNeedsAttentionStrip() = dashboardViewModel.dismissNeedsAttentionStrip()

@@ -116,86 +116,108 @@ class SignUpView {
     const currentLang = (this.i18n && (this.i18n.currentLang || this.i18n.lang)) || "en";
     const isSignupAllowed = remoteConfigService.isSignupEnabled();
     const signupPauseNotice = !isSignupAllowed ? remoteConfigService.getSignupDisabledMessage(currentLang) : "";
+    const emailPasswordEnabled = false;
 
-    card.innerHTML = `
-      <div class="auth-header">
-        <h1>${t("signup_title")}</h1>
-        <p>${t("signup_subtitle")}</p>
-      </div>
-
-      ${!isSignupAllowed ? `
-        <div class="alert alert-warning" id="spark-signup-paused-banner" style="margin-bottom: 1.25rem; padding: 0.875rem; border-radius: var(--radius-md); background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-size: 0.875rem; line-height: 1.4;">
-          <strong>⏸️ Notice:</strong> ${signupPauseNotice}
-        </div>
-      ` : ""}
-
-      <div style="margin-bottom: 1rem;">
-        <button type="button" id="spark-google-btn" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;" ${!isSignupAllowed ? 'disabled' : ''}>
-          <span class="google-icon">G</span> Sign up with Google
-        </button>
-      </div>
-
-      <div class="divider"><span>or register with email</span></div>
-
-      <form id="spark-signup-form">
-        <div class="form-group">
-          <label class="form-label" for="spark-name-input">Full Name</label>
-          <input type="text" id="spark-name-input" class="input-field" placeholder="e.g. Rahul Sharma" autocomplete="name" ${!isSignupAllowed ? 'disabled' : ''}>
+    if (!emailPasswordEnabled) {
+      card.innerHTML = `
+        <div class="auth-header">
+          <h1>${t("signup_title")}</h1>
+          <p>${t("signup_subtitle")}</p>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="spark-email-input">Email Address</label>
-          <input type="email" id="spark-email-input" class="input-field" placeholder="name@example.com" required autocomplete="email" ${!isSignupAllowed ? 'disabled' : ''}>
-          <p id="spark-email-error" class="form-error" style="display: none;"></p>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="spark-password-input">Password (Minimum 10 characters)</label>
-          <input type="password" id="spark-password-input" class="input-field" placeholder="••••••••••" required autocomplete="new-password" ${!isSignupAllowed ? 'disabled' : ''}>
-          <div class="password-meter-wrap">
-            <div id="spark-password-meter" class="password-meter-bar"></div>
+        ${!isSignupAllowed ? `
+          <div class="alert alert-warning" id="spark-signup-paused-banner" style="margin-bottom: 1.25rem; padding: 0.875rem; border-radius: var(--radius-md); background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-size: 0.875rem; line-height: 1.4;">
+            <strong>⏸️ Notice:</strong> ${signupPauseNotice}
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 0.25rem;">
-            <p id="spark-password-hint" class="input-hint">Strength: None</p>
-            <p class="input-hint">Min. 10 characters</p>
+        ` : ""}
+
+        <div style="margin-bottom: 0.75rem;">
+          <button type="button" id="spark-google-btn" class="btn btn-primary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;" ${!isSignupAllowed ? 'disabled' : ''}>
+            <span class="google-icon">G</span> Continue with Google
+          </button>
+        </div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="auth-header">
+          <h1>${t("signup_title")}</h1>
+          <p>${t("signup_subtitle")}</p>
+        </div>
+
+        ${!isSignupAllowed ? `
+          <div class="alert alert-warning" id="spark-signup-paused-banner" style="margin-bottom: 1.25rem; padding: 0.875rem; border-radius: var(--radius-md); background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; font-size: 0.875rem; line-height: 1.4;">
+            <strong>⏸️ Notice:</strong> ${signupPauseNotice}
           </div>
-          <p id="spark-password-error" class="form-error" style="display: none;"></p>
+        ` : ""}
+
+        <div style="margin-bottom: 1rem;">
+          <button type="button" id="spark-google-btn" class="btn btn-secondary" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.5rem;" ${!isSignupAllowed ? 'disabled' : ''}>
+            <span class="google-icon">G</span> Sign up with Google
+          </button>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="spark-phone-input">Mobile Number (Optional contact detail)</label>
-          <div class="input-wrap">
-            <span class="country-prefix">+91</span>
-            <input type="tel" id="spark-phone-input" class="input-field has-prefix" placeholder="98765 43210" maxlength="10" autocomplete="tel-national" ${!isSignupAllowed ? 'disabled' : ''}>
+        <div class="divider"><span>or register with email</span></div>
+
+        <form id="spark-signup-form">
+          <div class="form-group">
+            <label class="form-label" for="spark-name-input">Full Name</label>
+            <input type="text" id="spark-name-input" class="input-field" placeholder="e.g. Rahul Sharma" autocomplete="name" ${!isSignupAllowed ? 'disabled' : ''}>
           </div>
-          <div style="margin-top: 0.375rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <span class="badge-unverified">Number not verified</span>
-            <span class="input-hint" style="font-size: 0.75rem;">Used only for matching contacts and messages. Never used for login or recovery.</span>
+
+          <div class="form-group">
+            <label class="form-label" for="spark-email-input">Email Address</label>
+            <input type="email" id="spark-email-input" class="input-field" placeholder="name@example.com" required autocomplete="email" ${!isSignupAllowed ? 'disabled' : ''}>
+            <p id="spark-email-error" class="form-error" style="display: none;"></p>
           </div>
-          <p id="spark-phone-error" class="form-error" style="display: none;"></p>
-        </div>
 
-        <div class="checkbox-group">
-          <input type="checkbox" id="spark-age-check" class="checkbox-input" required checked ${!isSignupAllowed ? 'disabled' : ''}>
-          <label for="spark-age-check" class="checkbox-label">${t("age_confirm_label")}</label>
-        </div>
+          <div class="form-group">
+            <label class="form-label" for="spark-password-input">Password (Minimum 10 characters)</label>
+            <input type="password" id="spark-password-input" class="input-field" placeholder="••••••••••" required autocomplete="new-password" ${!isSignupAllowed ? 'disabled' : ''}>
+            <div class="password-meter-wrap">
+              <div id="spark-password-meter" class="password-meter-bar"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-top: 0.25rem;">
+              <p id="spark-password-hint" class="input-hint">Strength: None</p>
+              <p class="input-hint">Min. 10 characters</p>
+            </div>
+            <p id="spark-password-error" class="form-error" style="display: none;"></p>
+          </div>
 
-        <div class="checkbox-group">
-          <input type="checkbox" id="spark-terms-check" class="checkbox-input" required checked ${!isSignupAllowed ? 'disabled' : ''}>
-          <label for="spark-terms-check" class="checkbox-label">
-            ${t("terms_agree_prefix")} <a href="/terms.html" target="_blank">${t("terms_link")}</a> ${t("and_text")} <a href="/privacy.html" target="_blank">${t("privacy_link")}</a>
-          </label>
-        </div>
+          <div class="form-group">
+            <label class="form-label" for="spark-phone-input">Mobile Number (Optional contact detail)</label>
+            <div class="input-wrap">
+              <span class="country-prefix">+91</span>
+              <input type="tel" id="spark-phone-input" class="input-field has-prefix" placeholder="98765 43210" maxlength="10" autocomplete="tel-national" ${!isSignupAllowed ? 'disabled' : ''}>
+            </div>
+            <div style="margin-top: 0.375rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <span class="badge-unverified">Number not verified</span>
+              <span class="input-hint" style="font-size: 0.75rem;">Used only for matching contacts and messages. Never used for login or recovery.</span>
+            </div>
+            <p id="spark-phone-error" class="form-error" style="display: none;"></p>
+          </div>
 
-        <button type="submit" id="spark-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 1rem;" ${!isSignupAllowed ? 'disabled' : ''}>
-          Create Account
-        </button>
+          <div class="checkbox-group">
+            <input type="checkbox" id="spark-age-check" class="checkbox-input" required checked ${!isSignupAllowed ? 'disabled' : ''}>
+            <label for="spark-age-check" class="checkbox-label">${t("age_confirm_label")}</label>
+          </div>
 
-        <div style="text-align: center; margin-top: 1.25rem;">
-          <a href="#signin" class="btn-link">${t("already_have_account")}</a>
-        </div>
-      </form>
-    `;
+          <div class="checkbox-group">
+            <input type="checkbox" id="spark-terms-check" class="checkbox-input" required checked ${!isSignupAllowed ? 'disabled' : ''}>
+            <label for="spark-terms-check" class="checkbox-label">
+              ${t("terms_agree_prefix")} <a href="/terms.html" target="_blank">${t("terms_link")}</a> ${t("and_text")} <a href="/privacy.html" target="_blank">${t("privacy_link")}</a>
+            </label>
+          </div>
+
+          <button type="submit" id="spark-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 1rem;" ${!isSignupAllowed ? 'disabled' : ''}>
+            Create Account
+          </button>
+
+          <div style="text-align: center; margin-top: 1.25rem;">
+            <a href="#signin" class="btn-link">${t("already_have_account")}</a>
+          </div>
+        </form>
+      `;
+    }
 
     const form = card.querySelector("#spark-signup-form");
     const googleBtn = card.querySelector("#spark-google-btn");
