@@ -6,7 +6,7 @@
   const PRIVACY_I18N = {
     en: {
       badge: "Privacy & Data Safety",
-      title: "Privacy Policy & Data Deletion",
+      title: "Privacy Policy — Udhaar - Personal Ledger & Khata",
       short_title: "In short: Your records stay with you",
       short_desc: "Udhaar is designed to keep your financial records locked on your own phone. We do not sell your personal data, track your location, or read your messages. Web confirmation links expire automatically and can be revoked or deleted at any time with a single tap.",
       table_heading: "What is stored, where, and how to delete it",
