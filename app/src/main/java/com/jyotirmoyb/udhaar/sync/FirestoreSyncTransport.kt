@@ -11,6 +11,7 @@ import com.jyotirmoyb.udhaar.security.TokenStore
 import com.jyotirmoyb.udhaar.util.SafeLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -144,40 +145,91 @@ class FirestoreSyncTransport(
             return input.substring(0, endIdx)
         }
 
+        private const val AUTH_RELOAD_TTL_MS = 5 * 60 * 1000L
+
+        @Volatile
+        private var lastVerifiedUid: String? = null
+
+        @Volatile
+        private var lastVerifiedAtMs: Long = 0L
+
         suspend fun reloadAndVerifyAuthUser(
             auth: FirebaseAuth?,
-            tokenStore: TokenStore? = null
+            tokenStore: TokenStore? = null,
+            forceRefresh: Boolean = false
         ): String {
             val user = auth?.currentUser ?: run {
+                lastVerifiedUid = null
+                lastVerifiedAtMs = 0L
                 tokenStore?.setEmailVerifiedClaim(false)
                 throw SyncTransportException(SyncError.Unauthenticated)
             }
 
-            try {
-                user.reload().await()
-            } catch (e: Exception) {
-                val mapped = mapThrowableToSyncError(e)
-                if (mapped is SyncError.Unauthenticated) {
-                    throw SyncTransportException(mapped, e)
+            val isGoogleProvider = user.providerData.any {
+                it.providerId.equals("google.com", ignoreCase = true)
+            }
+            val alreadyVerifiedLocally = user.isEmailVerified || isGoogleProvider
+            val now = System.currentTimeMillis()
+            val recentlyVerified = alreadyVerifiedLocally &&
+                user.uid == lastVerifiedUid &&
+                (now - lastVerifiedAtMs) in 0L until AUTH_RELOAD_TTL_MS
+
+            // Fast path: already-verified Google/email user — use cached ID token (SDK auto-refreshes if expiring)
+            // instead of hammering Identity Toolkit with user.reload() + getIdToken(true) on every push/pull.
+            if (!forceRefresh && alreadyVerifiedLocally) {
+                val tokenResult = runCatching { user.getIdToken(false).await() }.getOrNull()
+                val tokenClaimVerified = (tokenResult?.claims?.get("email_verified") as? Boolean) == true
+                if (tokenResult != null && (tokenClaimVerified || isGoogleProvider || user.isEmailVerified)) {
+                    tokenStore?.setEmailVerifiedClaim(true)
+                    lastVerifiedUid = user.uid
+                    lastVerifiedAtMs = now
+                    return user.uid
                 }
-                if (mapped is SyncError.Network) {
-                    throw SyncTransportException(mapped, e)
+                // If cached token lookup succeeded recently or just needs a single refresh, fall through below.
+                if (recentlyVerified && tokenResult == null) {
+                    // Fall through to forced refresh once before failing
+                }
+            }
+
+            // Slow path: email not yet verified, forced refresh requested, or cached token failed.
+            if (forceRefresh || !alreadyVerifiedLocally) {
+                try {
+                    user.reload().await()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    val mapped = mapThrowableToSyncError(e)
+                    if (mapped is SyncError.Unauthenticated) {
+                        throw SyncTransportException(mapped, e)
+                    }
+                    // For already-verified users, ignore transient reload() blips and try getIdToken below
+                    if (!alreadyVerifiedLocally && mapped is SyncError.Network) {
+                        throw SyncTransportException(mapped, e)
+                    }
                 }
             }
 
             val refreshedUser = auth.currentUser ?: throw SyncTransportException(SyncError.Unauthenticated)
-            val tokenResult = try {
-                refreshedUser.getIdToken(true).await()
-            } catch (e: Exception) {
-                val mapped = mapThrowableToSyncError(e)
-                throw SyncTransportException(mapped, e)
-            }
-
-            val isGoogleProvider = refreshedUser.providerData.any {
+            val refreshedIsGoogle = refreshedUser.providerData.any {
                 it.providerId.equals("google.com", ignoreCase = true)
             }
+            val tokenResult = try {
+                refreshedUser.getIdToken(forceRefresh || !alreadyVerifiedLocally).await()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                // If forced refresh hit a transient blip for an already-verified user, fall back to cached token once
+                if (alreadyVerifiedLocally) {
+                    runCatching { refreshedUser.getIdToken(false).await() }.getOrElse {
+                        throw SyncTransportException(mapThrowableToSyncError(e), e)
+                    }
+                } else {
+                    throw SyncTransportException(mapThrowableToSyncError(e), e)
+                }
+            }
+
             val tokenClaimVerified = (tokenResult?.claims?.get("email_verified") as? Boolean) == true
-            val isVerified = refreshedUser.isEmailVerified || tokenClaimVerified || isGoogleProvider
+            val isVerified = refreshedUser.isEmailVerified || tokenClaimVerified || refreshedIsGoogle
             tokenStore?.setEmailVerifiedClaim(isVerified)
 
             if (!isVerified) {
@@ -185,6 +237,8 @@ class FirestoreSyncTransport(
                 throw SyncTransportException(SyncError.EmailNotVerified)
             }
 
+            lastVerifiedUid = refreshedUser.uid
+            lastVerifiedAtMs = System.currentTimeMillis()
             return refreshedUser.uid
         }
 
@@ -254,6 +308,26 @@ class FirestoreSyncTransport(
         }
     }
 
+    private suspend fun <T> executeWithTransientRetry(
+        operationName: String,
+        block: suspend () -> T
+    ): T {
+        return try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            val mapped = mapThrowableToSyncError(t)
+            if (mapped is SyncError.Network) {
+                SafeLogger.w(TAG, "$operationName hit transient network error; retrying once after 400ms")
+                delay(400L)
+                block()
+            } else {
+                throw t
+            }
+        }
+    }
+
     override suspend fun pushMutations(request: SyncPushRequest): SyncPushResponse = withContext(Dispatchers.IO) {
         val uid = reloadAndVerifyAuthUser(auth, tokenStore)
         val results = mutableListOf<SyncPushResultDto>()
@@ -262,7 +336,10 @@ class FirestoreSyncTransport(
         try {
             for (change in request.changes) {
                 currentChange = change
-                results.add(applySingleMutation(uid, change, request.deviceId))
+                val result = executeWithTransientRetry("push:${change.entity}:${change.syncId}") {
+                    applySingleMutation(uid, change, request.deviceId)
+                }
+                results.add(result)
             }
             SyncPushResponse(results = results)
         } catch (ce: CancellationException) {
@@ -756,12 +833,14 @@ class FirestoreSyncTransport(
             )
 
             for ((collectionName, entityName) in collectionMappings) {
-                val querySnap = userDoc.collection(collectionName)
-                    .whereGreaterThan("updatedAtMs", cursor)
-                    .orderBy("updatedAtMs", Query.Direction.ASCENDING)
-                    .limit(limit.toLong())
-                    .get()
-                    .await()
+                val querySnap = executeWithTransientRetry("pull:$collectionName") {
+                    userDoc.collection(collectionName)
+                        .whereGreaterThan("updatedAtMs", cursor)
+                        .orderBy("updatedAtMs", Query.Direction.ASCENDING)
+                        .limit(limit.toLong())
+                        .get()
+                        .await()
+                }
 
                 if (querySnap.size() >= limit) {
                     anyHasMore = true

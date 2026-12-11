@@ -136,22 +136,26 @@ fun HomeSyncStatusPill(
             color = containerColor
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(5.5.dp)
                         .clip(CircleShape)
                         .background(contentColor)
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        letterSpacing = (-0.2).sp
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = contentColor,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -193,22 +197,23 @@ internal fun DashboardTopHeaderBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 8.dp)
+                    .padding(end = 4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.ui_str_udhaar_ffc4fd),
                         style = MaterialTheme.typography.displayLarge.copy(
                             fontFamily = SpaceGroteskFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 24.sp,
-                            letterSpacing = 0.sp
+                            fontSize = 21.sp,
+                            letterSpacing = (-0.2).sp
                         ),
                         color = PureBlack,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (syncBadgeState != null) {
@@ -221,7 +226,7 @@ internal fun DashboardTopHeaderBar(
                 Text(
                     text = themeSubtitle,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal
                     ),
                     color = SecondaryInkGrey,
@@ -280,7 +285,7 @@ internal fun DashboardTopHeaderBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(UdhaarSpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PillTabItem(
@@ -349,17 +354,19 @@ internal fun PillTabItem(
                 .clip(UdhaarShapeTokens.Pill)
                 .background(color = bgColor, shape = UdhaarShapeTokens.Pill)
                 .border(width = borderWidth, color = borderColor, shape = UdhaarShapeTokens.Pill)
-                .padding(horizontal = 6.dp, vertical = 7.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
+                    letterSpacing = (-0.25).sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = PureBlack,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -744,9 +751,9 @@ internal fun DashboardFooterVpaLine(
     }
     Text(
         text = stringResource(R.string.ui_fmt_vpa_560ef1, vpaDisplay),
-        style = MaterialTheme.typography.bodyMedium.copy(
+        style = MaterialTheme.typography.bodySmall.copy(
             fontFamily = IbmPlexMonoFamily,
-            fontSize = 14.sp
+            fontSize = 11.5.sp
         ),
         color = SecondaryInkGrey,
         maxLines = 1,

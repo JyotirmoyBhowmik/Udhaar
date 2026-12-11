@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.jyotirmoyb.udhaar.R
 import com.jyotirmoyb.udhaar.data.SyncStatus
@@ -32,6 +33,7 @@ import com.jyotirmoyb.udhaar.data.UdhaarDao
 import com.jyotirmoyb.udhaar.data.repository.SettingsRepository
 import com.jyotirmoyb.udhaar.security.EncryptedTokenStore
 import com.jyotirmoyb.udhaar.security.TokenStore
+import com.jyotirmoyb.udhaar.security.TokenStoreStateBus
 import com.jyotirmoyb.udhaar.sync.GuestActionPollingWorker
 import com.jyotirmoyb.udhaar.sync.SyncDiagnosticsSnapshot
 import com.jyotirmoyb.udhaar.sync.SyncEnqueuer
@@ -168,7 +170,9 @@ fun AccountAndWebAccessSection(
         }
     }
 
-    LaunchedEffect(dao, isSignedIn, isCloudSyncEnabled, isEmailVerified) {
+    val tokenStoreVersion by TokenStoreStateBus.version.collectAsStateWithLifecycle()
+
+    LaunchedEffect(dao, isSignedIn, isCloudSyncEnabled, isEmailVerified, tokenStoreVersion) {
         if (userPhone.isBlank()) {
             val savedPhone = runCatching { SettingsRepository(context).userSettings.first().phoneNumber }.getOrDefault("")
             if (savedPhone.isNotBlank()) {

@@ -1,7 +1,24 @@
 package com.jyotirmoyb.udhaar.security
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
+
+/**
+ * Lightweight in-process reactive signal emitted whenever EncryptedTokenStore sync/auth
+ * metadata changes (lastSyncError, lastSyncTimestamp, cloudSyncEnabled, session),
+ * so Home and Settings sync pills update immediately without waiting for outbox count changes.
+ */
+object TokenStoreStateBus {
+    private val _version = MutableStateFlow(0L)
+    val version: StateFlow<Long> = _version.asStateFlow()
+
+    fun notifyChanged() {
+        _version.value = _version.value + 1L
+    }
+}
 
 interface TokenStore {
     fun getAuthToken(): String?
@@ -80,6 +97,7 @@ class EncryptedTokenStore(
 
     override fun setCloudSyncEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CLOUD_SYNC_ENABLED, enabled).commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun saveSession(authToken: String, userId: String, phoneNumber: String?, email: String?) {
@@ -89,10 +107,12 @@ class EncryptedTokenStore(
             .putString(KEY_PHONE_NUMBER, phoneNumber)
             .putString(KEY_EMAIL, email)
             .commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun updateEmail(email: String) {
         prefs.edit().putString(KEY_EMAIL, email).commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun clearSession() {
@@ -110,6 +130,7 @@ class EncryptedTokenStore(
             .remove(KEY_LAST_SYNC_ERROR_FIX)
             .remove(KEY_LAST_SYNC_ERROR_TIMESTAMP)
             .commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun isSignedIn(): Boolean {
@@ -120,6 +141,7 @@ class EncryptedTokenStore(
 
     override fun setLastSyncTimestamp(timestamp: Long) {
         prefs.edit().putLong(KEY_LAST_SYNC_TIMESTAMP, timestamp).commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun getLastSyncCursor(): Long = prefs.getLong(KEY_LAST_SYNC_CURSOR, 0L)
@@ -132,6 +154,7 @@ class EncryptedTokenStore(
 
     override fun setEmailVerifiedClaim(verified: Boolean) {
         prefs.edit().putBoolean(KEY_EMAIL_VERIFIED_CLAIM, verified).commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun getLastSyncErrorCode(): String? = prefs.getString(KEY_LAST_SYNC_ERROR_CODE, null)
@@ -158,6 +181,7 @@ class EncryptedTokenStore(
             .putString(KEY_LAST_SYNC_ERROR_FIX, fix ?: "")
             .putLong(KEY_LAST_SYNC_ERROR_TIMESTAMP, timestamp)
             .commit()
+        TokenStoreStateBus.notifyChanged()
     }
 
     override fun clearLastSyncError() {
@@ -167,5 +191,6 @@ class EncryptedTokenStore(
             .remove(KEY_LAST_SYNC_ERROR_FIX)
             .remove(KEY_LAST_SYNC_ERROR_TIMESTAMP)
             .commit()
+        TokenStoreStateBus.notifyChanged()
     }
 }

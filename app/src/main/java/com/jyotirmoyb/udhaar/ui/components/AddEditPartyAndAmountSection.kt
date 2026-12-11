@@ -77,7 +77,6 @@ fun AddEditPartyAndAmountSection(
     partyName: String,
     onPartyNameChange: (String) -> Unit,
     phoneNumber: String,
-    onPhoneNumberChange: (String) -> Unit,
     onSelectSavedParty: (PartyEntity) -> Unit,
     transactionType: TransactionType,
     onTransactionTypeChange: (TransactionType) -> Unit,
@@ -93,7 +92,7 @@ fun AddEditPartyAndAmountSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AddEditSectionHeader(stringResource(R.string.add_edit_step1_who_header))
         val topRecentAndFavorites = remember(savedParties) {
@@ -103,45 +102,40 @@ fun AddEditPartyAndAmountSection(
             ).take(8)
         }
         if (topRecentAndFavorites.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.ui_str_recent_favourite_people_d8a902),
-                style = MaterialTheme.typography.labelSmall,
-                color = SecondaryInkGrey,
-                fontWeight = FontWeight.SemiBold
-            )
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("recent_people_row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(topRecentAndFavorites, key = { "${it.partyId}_${it.name}" }) { savedParty ->
                     val isChosen = partyName.equals(savedParty.name, ignoreCase = true)
                     Row(
                         modifier = udhaarAnimateItem(reducedMotion)
                             .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 40.dp)
                             .pressScaleFeedback()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(if (isChosen) PureBlack else SubtleSurfaceGrey)
                             .border(
                                 width = 1.dp,
                                 color = if (isChosen) PureBlack else BorderGrey,
-                                shape = RoundedCornerShape(24.dp)
+                                shape = RoundedCornerShape(20.dp)
                             )
                             .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSelectSavedParty(savedParty) }
-                            .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         PersonAvatar(
                             name = savedParty.name,
                             photoUri = savedParty.photoUri,
-                            size = 30.dp
+                            size = 24.dp
                         )
                         Text(
                             text = if (savedParty.isFavorite) stringResource(R.string.ui_fmt_symbol_992757, savedParty.name) else savedParty.name,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (isChosen) PureWhite else PureBlack,
                             maxLines = 1
                         )
@@ -205,45 +199,20 @@ fun AddEditPartyAndAmountSection(
             }
         }
 
-        var showPhoneText by rememberSaveable { mutableStateOf(false) }
-        OutlinedTextField(
-            value = phoneNumber,
-            onValueChange = {
-                onPhoneNumberChange(it)
-                showPhoneText = true
-            },
-            label = { Text(stringResource(R.string.ui_str_phone_whatsapp_number_optional_8c9f19)) },
-            placeholder = { Text(stringResource(R.string.ui_fmt_98_10_cc0f5d, currency.defaultCountryCode)) },
-            singleLine = true,
-            visualTransformation = if (showPhoneText) VisualTransformation.None else PhoneMaskVisualTransformation,
-            trailingIcon = if (phoneNumber.isNotBlank()) {
-                {
-                    AppIconButton(onClick = { showPhoneText = !showPhoneText }) {
-                        Icon(
-                            imageVector = if (showPhoneText) UdhaarIcons.VisibilityOff else UdhaarIcons.Visibility,
-                            contentDescription = if (showPhoneText) stringResource(R.string.cd_hide_amounts) else stringResource(R.string.cd_show_amounts),
-                            tint = PureBlack
-                        )
-                    }
-                }
-            } else null,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Phone,
-                imeAction = ImeAction.Next
-            ),
-            colors = textFieldColors,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .testTag("phone_number_input")
-        )
+        if (phoneNumber.isNotBlank()) {
+            Text(
+                text = "Phone: ${InterestCalculator.maskPhoneNumber(phoneNumber)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = SecondaryInkGrey
+            )
+        }
 
         HorizontalDivider(color = BorderGrey, thickness = 1.dp)
 
         AddEditSectionHeader(stringResource(R.string.add_edit_step2_amount_header))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TransactionType.entries.forEach { type ->
                 val selected = transactionType == type
@@ -366,19 +335,19 @@ fun MonochromeTogglePill(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .pressScaleFeedback()
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) PureBlack else BorderGrey,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(10.dp)
             )
             .background(
                 color = bgColor,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(10.dp)
             )
             .clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

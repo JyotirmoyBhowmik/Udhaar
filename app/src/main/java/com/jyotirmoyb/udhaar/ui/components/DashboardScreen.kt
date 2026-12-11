@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jyotirmoyb.udhaar.data.UdhaarDatabase
 import com.jyotirmoyb.udhaar.data.VerificationStatus
 import com.jyotirmoyb.udhaar.security.EncryptedTokenStore
+import com.jyotirmoyb.udhaar.security.TokenStoreStateBus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import com.jyotirmoyb.udhaar.ui.ActiveScreen
@@ -143,12 +144,14 @@ fun DashboardScreen(
             .getOrElse { flowOf(0) }
     }
     val pendingOutboxCount by pendingOutboxFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val tokenStoreVersion by TokenStoreStateBus.version.collectAsStateWithLifecycle()
     val syncBadgeState = remember(
         context,
         uiState.userSettings.cloudUserId,
         uiState.userSettings.cloudBackupState,
         uiState.userSettings.cloudLastBackupTimeMillis,
-        pendingOutboxCount
+        pendingOutboxCount,
+        tokenStoreVersion
     ) {
         runCatching {
             val store = EncryptedTokenStore(context)

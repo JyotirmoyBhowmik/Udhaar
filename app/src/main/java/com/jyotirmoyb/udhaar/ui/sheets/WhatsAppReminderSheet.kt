@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -35,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
-import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,9 +53,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jyotirmoyb.udhaar.R
 import com.jyotirmoyb.udhaar.data.PartyEntity
@@ -75,6 +80,7 @@ import com.jyotirmoyb.udhaar.reminder.ReminderPolicy
 import com.jyotirmoyb.udhaar.ui.components.AnimatedSheetContent
 import com.jyotirmoyb.udhaar.ui.components.UdhaarAnimatedSwitch
 import com.jyotirmoyb.udhaar.ui.components.pressScaleFeedback
+import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import com.jyotirmoyb.udhaar.util.CalculatedUdhaarSummary
 import com.jyotirmoyb.udhaar.util.InterestCalculator
 import java.text.SimpleDateFormat
@@ -137,6 +143,7 @@ fun WhatsAppReminderModal(
 
     var hideExactAmount by rememberSaveable(tx.id) { mutableStateOf(false) }
     var includeUpiId by rememberSaveable(tx.id) { mutableStateOf(true) }
+    var showCustomizeOptions by rememberSaveable(tx.id) { mutableStateOf(false) }
 
     val effectiveDueMillis = nextUnpaidInstallment?.dueDate ?: tx.expiryDateMillis
     val dueDateStr = remember(effectiveDueMillis) {
@@ -199,8 +206,33 @@ fun WhatsAppReminderModal(
         mutableStateOf(generateMessage(selectedLevel, selectedLanguage, hideExactAmount, includeUpiId))
     }
 
-    fun regenerate() {
-        editableMessage = generateMessage(selectedLevel, selectedLanguage, hideExactAmount, includeUpiId)
+    val languages = remember {
+        listOf(
+            "en" to "English",
+            "hi" to "हिन्दी",
+            "bn" to "বাংলা",
+            "as" to "অসমীয়া",
+            "ne" to "नेपाली"
+        )
+    }
+
+    val selectedLevelTitle = stringResource(selectedLevel.titleResId)
+    val selectedLangLabel = languages.firstOrNull { it.first == selectedLanguage }?.second ?: "English"
+    val upiSummary = if (includeUpiId && userSettings.upiId.isNotBlank()) {
+        stringResource(R.string.reminder_summary_upi_on)
+    } else {
+        stringResource(R.string.reminder_summary_upi_off)
+    }
+    val customizeSummary = buildString {
+        append(selectedLevelTitle)
+        append(" • ")
+        append(selectedLangLabel)
+        append(" • ")
+        append(upiSummary)
+        if (hideExactAmount) {
+            append(" • ")
+            append(context.getString(R.string.reminder_summary_amount_hidden))
+        }
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -224,25 +256,30 @@ fun WhatsAppReminderModal(
             Column(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Header
+                // Compact Sticky Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.reminder_editor_title_fmt, tx.partyName),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val maskedPhoneSuffix = if (effectivePhone.isNotBlank()) "(${InterestCalculator.maskPhoneNumber(effectivePhone)})" else ""
                         Text(
                             text = stringResource(R.string.ui_fmt_to_40e0b0, tx.partyName.uppercase(), maskedPhoneSuffix),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(
@@ -251,209 +288,264 @@ fun WhatsAppReminderModal(
                             .pressScaleFeedback()
                             .testTag("close_reminder_modal_button")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cd_dismiss_needs_attention), tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(R.string.cd_dismiss_needs_attention),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
 
+                // Scrollable Body: Preview upfront + collapsible customization
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Level Selector (Gentle, Friendly, Firm, Final)
-                    Text(
-                        text = stringResource(R.string.reminder_editor_level_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ReminderLevel.entries.forEach { lvl ->
-                            FilterChip(
-                                selected = selectedLevel == lvl,
-                                onClick = {
-                                    selectedLevel = lvl
-                                    editableMessage = generateMessage(lvl, selectedLanguage, hideExactAmount, includeUpiId)
-                                },
-                                label = { Text(stringResource(lvl.titleResId)) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                modifier = Modifier.testTag("reminder_level_chip_${lvl.levelNumber}")
-                            )
-                        }
-                    }
-
-                    // Language Selector
-                    Text(
-                        text = stringResource(R.string.preferred_language_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val languages = listOf(
-                            "en" to "English",
-                            "hi" to "हिन्दी",
-                            "bn" to "বাংলা",
-                            "as" to "অসমীয়া",
-                            "ne" to "नेपाली"
-                        )
-                        languages.forEach { (code, label) ->
-                            FilterChip(
-                                selected = selectedLanguage == code,
-                                onClick = {
-                                    selectedLanguage = code
-                                    editableMessage = generateMessage(selectedLevel, code, hideExactAmount, includeUpiId)
-                                },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                ),
-                                modifier = Modifier.testTag("reminder_lang_chip_$code")
-                            )
-                        }
-                    }
-
-                    // Switches: Hide Exact Amount & Include UPI ID
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.hide_exact_amount_switch),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.ui_str_send_polite_reminder_without_numeri_6457c4),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        UdhaarAnimatedSwitch(
-                            checked = hideExactAmount,
-                            onCheckedChange = { checked ->
-                                hideExactAmount = checked
-                                editableMessage = generateMessage(selectedLevel, selectedLanguage, checked, includeUpiId)
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.testTag("hide_exact_amount_switch")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.add_upi_id_switch),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = userSettings.upiId.ifBlank { stringResource(R.string.ui_str_upi_id_not_set_in_c3a0bf) },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        UdhaarAnimatedSwitch(
-                            checked = includeUpiId,
-                            onCheckedChange = { checked ->
-                                includeUpiId = checked
-                                editableMessage = generateMessage(selectedLevel, selectedLanguage, hideExactAmount, checked)
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.testTag("include_upi_id_switch")
-                        )
-                    }
-
-                    // Available Placeholders Row
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.available_placeholders_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val placeholders = listOf(
-                            "{name}", "{my_name}", "{amount}", "{remaining}",
-                            "{paid_so_far}", "{due_date}", "{days_overdue}", "{upi_id}", "{new_date}"
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            placeholders.forEach { tag ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier
-                                        .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) {
-                                            editableMessage = "$editableMessage $tag"
-                                        }
-                                        .testTag("placeholder_chip_$tag")
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Message Preview & Editor
+                    // 1. Message Preview & Editor (Immediately visible upfront!)
                     OutlinedTextField(
                         value = editableMessage,
                         onValueChange = { editableMessage = it },
                         label = { Text(stringResource(R.string.reminder_editor_preview_label)) },
-                        minLines = 4,
-                        maxLines = 8,
+                        minLines = 3,
+                        maxLines = 6,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reminder_message_input")
                     )
 
-                    // Sending Actions: WhatsApp, SMS, Udhaar Chat, Copy
+                    // 2. Collapsible "Customize message" Accordion
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) { showCustomizeOptions = !showCustomizeOptions }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("toggle_customize_reminder_button"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.reminder_customize_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = customizeSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showCustomizeOptions) UdhaarIcons.ExpandLess else UdhaarIcons.ExpandMore,
+                            contentDescription = if (showCustomizeOptions) stringResource(R.string.cd_collapse_details) else stringResource(R.string.cd_expand_details),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showCustomizeOptions) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Level Selector (Gentle, Friendly, Firm, Final)
+                            Text(
+                                text = stringResource(R.string.reminder_editor_level_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ReminderLevel.entries.forEach { lvl ->
+                                    FilterChip(
+                                        selected = selectedLevel == lvl,
+                                        onClick = {
+                                            selectedLevel = lvl
+                                            editableMessage = generateMessage(lvl, selectedLanguage, hideExactAmount, includeUpiId)
+                                        },
+                                        label = { Text(stringResource(lvl.titleResId), style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        modifier = Modifier.testTag("reminder_level_chip_${lvl.levelNumber}")
+                                    )
+                                }
+                            }
+
+                            // Language Selector
+                            Text(
+                                text = stringResource(R.string.preferred_language_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                languages.forEach { (code, label) ->
+                                    FilterChip(
+                                        selected = selectedLanguage == code,
+                                        onClick = {
+                                            selectedLanguage = code
+                                            editableMessage = generateMessage(selectedLevel, code, hideExactAmount, includeUpiId)
+                                        },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        ),
+                                        modifier = Modifier.testTag("reminder_lang_chip_$code")
+                                    )
+                                }
+                            }
+
+                            // Switches: Hide Exact Amount & Include UPI ID
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.hide_exact_amount_switch),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.ui_str_send_polite_reminder_without_numeri_6457c4),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                UdhaarAnimatedSwitch(
+                                    checked = hideExactAmount,
+                                    onCheckedChange = { checked ->
+                                        hideExactAmount = checked
+                                        editableMessage = generateMessage(selectedLevel, selectedLanguage, checked, includeUpiId)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.testTag("hide_exact_amount_switch")
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.add_upi_id_switch),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = userSettings.upiId.ifBlank { stringResource(R.string.ui_str_upi_id_not_set_in_c3a0bf) },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                UdhaarAnimatedSwitch(
+                                    checked = includeUpiId,
+                                    onCheckedChange = { checked ->
+                                        includeUpiId = checked
+                                        editableMessage = generateMessage(selectedLevel, selectedLanguage, hideExactAmount, checked)
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    modifier = Modifier.testTag("include_upi_id_switch")
+                                )
+                            }
+
+                            // Available Placeholders Row
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.available_placeholders_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val placeholders = listOf(
+                                    "{name}", "{my_name}", "{amount}", "{remaining}",
+                                    "{paid_so_far}", "{due_date}", "{days_overdue}", "{upi_id}", "{new_date}"
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    placeholders.forEach { tag ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .clickable(role = Role.Button) {
+                                                    editableMessage = "$editableMessage $tag"
+                                                }
+                                                .testTag("placeholder_chip_$tag")
+                                        ) {
+                                            Text(
+                                                text = tag,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pinned Sticky Send Bar (WhatsApp primary + SMS/Copy/Chat row)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Button(
                         onClick = {
                             onRecordReminderEvent?.invoke(selectedLevel.levelNumber, ReminderChannel.WHATSAPP)
@@ -483,7 +575,7 @@ fun WhatsAppReminderModal(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -503,13 +595,19 @@ fun WhatsAppReminderModal(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(44.dp)
                                 .testTag("send_sms_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(UdhaarIcons.Message, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.reminder_channel_sms), style = MaterialTheme.typography.labelMedium)
+                            Icon(UdhaarIcons.Message, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                stringResource(R.string.reminder_channel_sms),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         OutlinedButton(
@@ -522,39 +620,47 @@ fun WhatsAppReminderModal(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(44.dp)
                                 .testTag("copy_reminder_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Icon(UdhaarIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.reminder_channel_copy), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-
-                    // In-app Udhaar Chat option if party has linked Udhaar
-                    if (party?.linkedUserId?.isNotBlank() == true || onSendInAppChat != null) {
-                        Button(
-                            onClick = {
-                                onRecordReminderEvent?.invoke(selectedLevel.levelNumber, ReminderChannel.IN_APP_CHAT)
-                                onSendInAppChat?.invoke(editableMessage)
-                                Toast.makeText(context, context.getString(R.string.reminder_channel_chat), Toast.LENGTH_SHORT).show()
-                                onDismiss()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .pressScaleFeedback()
-                                .testTag("send_udhaar_chat_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary
+                            Icon(UdhaarIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                stringResource(R.string.reminder_channel_copy),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        ) {
-                            Icon(UdhaarIcons.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.reminder_channel_chat), style = MaterialTheme.typography.labelLarge)
+                        }
+
+                        if (party?.linkedUserId?.isNotBlank() == true || onSendInAppChat != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onRecordReminderEvent?.invoke(selectedLevel.levelNumber, ReminderChannel.IN_APP_CHAT)
+                                    onSendInAppChat?.invoke(editableMessage)
+                                    Toast.makeText(context, context.getString(R.string.reminder_channel_chat), Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .pressScaleFeedback()
+                                    .testTag("send_udhaar_chat_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(UdhaarIcons.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    stringResource(R.string.reminder_channel_chat_short),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

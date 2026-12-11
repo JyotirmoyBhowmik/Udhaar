@@ -22,26 +22,31 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates automatic cloud sync triggers (Requirements #5, #6, #7):
  * 1. Debounced immediate sync after local writes enqueue into `sync_outbox`.
  * 2. Immediate sync on app start and when returning to the foreground (`onAppForegrounded`),
- *    after reloading Firebase Auth user (`user.reload()` + `getIdToken(true)`) so `email_verified`
- *    is current.
- * 3. Immediate sync when network connectivity returns.
+ *    ensuring Firebase Auth user verification claim is current.
+ * 3. Immediate sync when network connectivity returns after a disconnect.
  * 4. Real-time Firestore snapshot listeners on `/users/{uid}/people`, `/users/{uid}/records`,
  *    `/users/{uid}/plans`, and `/users/{uid}/events` ordered by `updatedAtMs` while the app is open.
  */
 object SyncTriggerManager {
 
     private const val LOCAL_WRITE_DEBOUNCE_MS = 750L
+    private const val NETWORK_RECOVERY_DEBOUNCE_MS = 1500L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var appContext: Context? = null
     private var debounceJob: Job? = null
+    private var networkSyncJob: Job? = null
+    private val syncMutex = Mutex()
     private val syncInFlight = AtomicBoolean(false)
+    private val networkWasLost = AtomicBoolean(false)
     private val listenersLock = Any()
     private val activeListeners = mutableListOf<ListenerRegistration>()
     private var listeningUid: String? = null
@@ -63,8 +68,10 @@ object SyncTriggerManager {
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(LOCAL_WRITE_DEBOUNCE_MS)
-            SyncWorker.enqueueImmediate(context)
-            runInProcessSyncIfReady(context)
+            val ok = runInProcessSyncIfReady(context)
+            if (!ok) {
+                SyncWorker.enqueueImmediate(context)
+            }
         }
     }
 
@@ -75,8 +82,10 @@ object SyncTriggerManager {
         val tokenStore = EncryptedTokenStore(ctx)
         val enqueuer = SyncEnqueuer(dao = db.udhaarDao(), deviceId = tokenStore.getDeviceId())
         val backfilled = enqueuer.enqueueAllLocalOnlyRows()
-        SyncWorker.enqueueImmediate(ctx)
         val ok = runInProcessSyncIfReady(ctx)
+        if (!ok) {
+            SyncWorker.enqueueImmediate(ctx)
+        }
         return backfilled to ok
     }
 
@@ -84,8 +93,10 @@ object SyncTriggerManager {
         val ctx = context.applicationContext
         init(ctx)
         scope.launch {
-            SyncWorker.enqueueImmediate(ctx)
-            runInProcessSyncIfReady(ctx)
+            val ok = runInProcessSyncIfReady(ctx)
+            if (!ok) {
+                SyncWorker.enqueueImmediate(ctx)
+            }
         }
     }
 
@@ -190,20 +201,30 @@ object SyncTriggerManager {
                     val uid = FirestoreSyncTransport.reloadAndVerifyAuthUser(auth, tokenStore)
                     if (tokenStore.isCloudSyncEnabled()) {
                         attachSnapshotListeners(ctx, uid)
-                        SyncWorker.enqueueImmediate(ctx)
-                        runInProcessSyncIfReady(ctx)
+                        val ok = runInProcessSyncIfReady(ctx)
+                        if (!ok) {
+                            SyncWorker.enqueueImmediate(ctx)
+                        }
                     } else {
                         detachSnapshotListeners()
                     }
                 } catch (e: SyncTransportException) {
                     if (tokenStore.isCloudSyncEnabled()) {
-                        tokenStore.setLastSyncError(
-                            code = e.syncError.code,
-                            message = e.syncError.userMessage,
-                            fix = e.syncError.fixSuggestion
-                        )
+                        // Only persist non-network auth/verification errors here; transient network
+                        // blips on foreground are retried cleanly by WorkManager once online.
+                        if (e.syncError !is SyncError.Network) {
+                            tokenStore.setLastSyncError(
+                                code = e.syncError.code,
+                                message = e.syncError.userMessage,
+                                fix = e.syncError.fixSuggestion
+                            )
+                        } else {
+                            SyncWorker.enqueueImmediate(ctx)
+                        }
                     }
-                    detachSnapshotListeners()
+                    if (e.syncError is SyncError.Unauthenticated || e.syncError is SyncError.EmailNotVerified) {
+                        detachSnapshotListeners()
+                    }
                 }
             } else {
                 detachSnapshotListeners()
@@ -216,30 +237,45 @@ object SyncTriggerManager {
         unregisterNetworkCallback()
     }
 
+    /**
+     * Runs a serialized sync cycle guarded by [syncMutex] so WorkManager's [SyncWorker]
+     * and foreground triggers never write concurrently to the same Firestore documents.
+     */
+    suspend fun runSerializedWorkerSync(
+        context: Context,
+        syncRepository: SyncRepository
+    ): Boolean = syncMutex.withLock {
+        runCatching { syncUserProfileBlocking(context) }
+        syncRepository.sync()
+    }
+
     private suspend fun runInProcessSyncIfReady(context: Context): Boolean {
         val tokenStore = EncryptedTokenStore(context)
         if (!tokenStore.isCloudSyncEnabled() || tokenStore.getUserId().isNullOrBlank()) {
             return false
         }
         if (!syncInFlight.compareAndSet(false, true)) {
-            return false
+            // Another sync is already running; let it finish rather than failing or racing.
+            return true
         }
         return try {
-            val db = UdhaarDatabase.getInstance(context)
-            val transport = FirestoreSyncTransport(
-                firestoreOverride = FirebaseModule.getFirestore(context),
-                tokenStore = tokenStore
-            )
-            syncUserProfileInternal(context, tokenStore, transport)
-            val enqueuer = SyncEnqueuer(dao = db.udhaarDao(), deviceId = tokenStore.getDeviceId())
-            val repo = SyncRepository(
-                dao = db.udhaarDao(),
-                outboxDao = db.syncOutboxDao(),
-                transport = transport,
-                tokenStore = tokenStore,
-                syncEnqueuer = enqueuer
-            )
-            repo.sync()
+            syncMutex.withLock {
+                val db = UdhaarDatabase.getInstance(context)
+                val transport = FirestoreSyncTransport(
+                    firestoreOverride = FirebaseModule.getFirestore(context),
+                    tokenStore = tokenStore
+                )
+                syncUserProfileInternal(context, tokenStore, transport)
+                val enqueuer = SyncEnqueuer(dao = db.udhaarDao(), deviceId = tokenStore.getDeviceId())
+                val repo = SyncRepository(
+                    dao = db.udhaarDao(),
+                    outboxDao = db.syncOutboxDao(),
+                    transport = transport,
+                    tokenStore = tokenStore,
+                    syncEnqueuer = enqueuer
+                )
+                repo.sync()
+            }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -291,6 +327,7 @@ object SyncTriggerManager {
                         }
                         if (snapshot == null) return@addSnapshotListener
                         if (snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+                        val fromServer = !snapshot.metadata.isFromCache
                         val changedDocs = snapshot.documentChanges
                             .filter {
                                 it.type == DocumentChange.Type.ADDED ||
@@ -309,9 +346,9 @@ object SyncTriggerManager {
                                     entry
                                 }
                             }
-                        if (changedDocs.isNotEmpty()) {
+                        if (changedDocs.isNotEmpty() || fromServer) {
                             scope.launch {
-                                applyLiveSnapshotDeltas(context, changedDocs)
+                                applyLiveSnapshotDeltas(context, changedDocs, fromServer)
                             }
                         }
                     }
@@ -323,24 +360,38 @@ object SyncTriggerManager {
 
     private suspend fun applyLiveSnapshotDeltas(
         context: Context,
-        entries: List<SyncDeltaEntryDto>
+        entries: List<SyncDeltaEntryDto>,
+        fromServer: Boolean = false
     ) {
         val tokenStore = EncryptedTokenStore(context)
         if (!tokenStore.isCloudSyncEnabled() || tokenStore.getUserId().isNullOrBlank()) return
         val db = UdhaarDatabase.getInstance(context)
-        val repo = SyncRepository(
-            dao = db.udhaarDao(),
-            outboxDao = db.syncOutboxDao(),
-            transport = FirestoreSyncTransport(
-                firestoreOverride = FirebaseModule.getFirestore(context),
-                tokenStore = tokenStore
-            ),
-            tokenStore = tokenStore,
-            syncEnqueuer = SyncEnqueuer(dao = db.udhaarDao(), deviceId = tokenStore.getDeviceId())
-        )
-        runCatching {
-            repo.applyRemoteDeltas(entries)
-            tokenStore.setLastSyncTimestamp(System.currentTimeMillis())
+        if (entries.isNotEmpty()) {
+            val repo = SyncRepository(
+                dao = db.udhaarDao(),
+                outboxDao = db.syncOutboxDao(),
+                transport = FirestoreSyncTransport(
+                    firestoreOverride = FirebaseModule.getFirestore(context),
+                    tokenStore = tokenStore
+                ),
+                tokenStore = tokenStore,
+                syncEnqueuer = SyncEnqueuer(dao = db.udhaarDao(), deviceId = tokenStore.getDeviceId())
+            )
+            runCatching {
+                repo.applyRemoteDeltas(entries)
+                tokenStore.setLastSyncTimestamp(System.currentTimeMillis())
+            }
+        }
+        // If we just received a live server snapshot while a stale NETWORK error was stored
+        // and outbox is empty, clear the stale NETWORK error immediately.
+        if (fromServer && tokenStore.getLastSyncErrorCode().equals("NETWORK", ignoreCase = true)) {
+            val pending = runCatching {
+                db.syncOutboxDao().getAllSnapshot()
+                    .count { it.entity != "guest_action_sync" && (it.status == "PENDING" || it.status == "FAILED") }
+            }.getOrDefault(0)
+            if (pending == 0) {
+                tokenStore.clearLastSyncError()
+            }
         }
     }
 
@@ -361,11 +412,25 @@ object SyncTriggerManager {
     private fun registerNetworkCallback(context: Context) {
         if (networkCallback != null) return
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        networkWasLost.set(false)
         val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                networkWasLost.set(true)
+            }
+
             override fun onAvailable(network: Network) {
+                // Ignore the immediate initial callback Android fires on registration while already online;
+                // only trigger recovery sync after an actual disconnect or when an error/outbox is pending.
+                val recovered = networkWasLost.compareAndSet(true, false)
                 val tokenStore = EncryptedTokenStore(context)
-                if (tokenStore.isCloudSyncEnabled() && !tokenStore.getUserId().isNullOrBlank()) {
-                    triggerImmediateSync(context)
+                if (!tokenStore.isCloudSyncEnabled() || tokenStore.getUserId().isNullOrBlank()) return
+                val hasPendingError = !tokenStore.getLastSyncErrorCode().isNullOrBlank()
+                if (!recovered && !hasPendingError) return
+
+                networkSyncJob?.cancel()
+                networkSyncJob = scope.launch {
+                    delay(NETWORK_RECOVERY_DEBOUNCE_MS)
+                    runInProcessSyncIfReady(context)
                 }
             }
         }

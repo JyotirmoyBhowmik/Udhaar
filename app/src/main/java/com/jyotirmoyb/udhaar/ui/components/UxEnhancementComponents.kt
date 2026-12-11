@@ -176,7 +176,8 @@ fun PersonAvatar(
 @Composable
 fun StatusAtAGlanceBadge(
     summary: CalculatedUdhaarSummary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val tx = summary.transaction
     val now = System.currentTimeMillis()
@@ -250,19 +251,26 @@ fun StatusAtAGlanceBadge(
             border = BorderStroke(1.dp, visual.contentColor.copy(alpha = 0.25f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 6.dp else 8.dp,
+                    vertical = if (compact) 2.dp else 4.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
             ) {
                 Icon(
                     imageVector = visual.icon,
                     contentDescription = visual.label,
                     tint = visual.contentColor,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(if (compact) 11.dp else 13.dp)
                 )
                 Text(
                     text = visual.label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = if (compact) {
+                        MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp)
+                    } else {
+                        MaterialTheme.typography.labelSmall
+                    },
                     fontWeight = FontWeight.SemiBold,
                     color = visual.contentColor,
                     maxLines = 1,

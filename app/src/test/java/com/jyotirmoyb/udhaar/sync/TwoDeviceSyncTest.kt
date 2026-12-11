@@ -735,4 +735,29 @@ class TwoDeviceSyncTest {
         assertEquals("CONFLICT", repoB.lastSyncError.value?.code)
         assertEquals(SyncStatus.CONFLICT, dbB.udhaarDao().getTransactionBySyncId(syncIdA)?.syncStatus)
     }
+
+    @Test
+    fun `stale NETWORK error is cleared when subsequent sync succeeds with empty outbox`() = runBlocking {
+        // Simulate a transient network failure persisted in tokenStore with zero queued items
+        tokenStoreA.setLastSyncError(
+            code = SyncError.Network.code,
+            message = SyncError.Network.userMessage,
+            fix = SyncError.Network.fixSuggestion
+        )
+        val freshRepo = SyncRepository(
+            dao = dbA.udhaarDao(),
+            outboxDao = dbA.syncOutboxDao(),
+            transport = hub,
+            tokenStore = tokenStoreA,
+            syncEnqueuer = enqueuerA
+        )
+        assertEquals("NETWORK", freshRepo.lastSyncError.value?.code)
+
+        // With internet restored and 0 pending outbox items, sync() must succeed and clear the stale error
+        val ok = freshRepo.sync()
+        assertTrue(ok)
+        assertNull(freshRepo.lastSyncError.value)
+        assertNull(tokenStoreA.getLastSyncErrorCode())
+        assertTrue(tokenStoreA.getLastSyncTimestamp() > 0L)
+    }
 }

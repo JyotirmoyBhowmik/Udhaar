@@ -31,7 +31,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,11 +46,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.jyotirmoyb.udhaar.R
 import com.jyotirmoyb.udhaar.data.Attachment
 import com.jyotirmoyb.udhaar.data.CompoundFrequency
+import com.jyotirmoyb.udhaar.data.CurrencyType
 import com.jyotirmoyb.udhaar.data.InterestRatePeriod
 import com.jyotirmoyb.udhaar.data.InterestType
 import com.jyotirmoyb.udhaar.data.PaymentMode
@@ -64,6 +71,9 @@ fun AddEditTermsAndInterestSection(
     context: Context,
     reducedMotion: Boolean,
     plainAmountLabel: String,
+    currency: CurrencyType,
+    phoneNumber: String,
+    onPhoneNumberChange: (String) -> Unit,
     paymentMode: PaymentMode,
     onPaymentModeChange: (PaymentMode) -> Unit,
     isInterestEnabled: Boolean,
@@ -84,6 +94,8 @@ fun AddEditTermsAndInterestSection(
     onReminderDateMillisChange: (Long?) -> Unit,
     notes: String,
     onNotesChange: (String) -> Unit,
+    showDueDateSection: Boolean,
+    onToggleDueDateSection: () -> Unit,
     showMoreDetails: Boolean,
     onToggleMoreDetails: () -> Unit,
     showStartDatePicker: Boolean,
@@ -105,54 +117,107 @@ fun AddEditTermsAndInterestSection(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        AddEditSectionHeader(stringResource(R.string.add_edit_step3_due_header))
         val nowMs = remember { System.currentTimeMillis() }
         val oneWeekMs = remember(nowMs) { nowMs + 7L * 86_400_000L }
         val oneMonthMs = remember(nowMs) { nowMs + 30L * 86_400_000L }
         val expDaysFromNow = expiryDateMillis?.let { ((it - nowMs) / 86_400_000L).toInt() }
+        val dueDateSummaryText = expiryDateMillis?.let { InterestCalculator.formatDate(it) }
+            ?: stringResource(R.string.add_edit_no_due_date_open_ended)
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 48.dp)
+                .background(SubtleSurfaceGrey, RoundedCornerShape(12.dp))
+                .border(1.dp, BorderGrey, RoundedCornerShape(12.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onToggleDueDateSection)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("toggle_due_date_button"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            MonochromeTogglePill(
-                text = stringResource(R.string.add_edit_due_in_1_week),
-                selected = expDaysFromNow in 6..8,
-                onClick = { onExpiryDateMillisChange(oneWeekMs) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("due_chip_1_week")
-            )
-            MonochromeTogglePill(
-                text = stringResource(R.string.add_edit_due_in_1_month),
-                selected = expDaysFromNow in 28..31,
-                onClick = { onExpiryDateMillisChange(oneMonthMs) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("due_chip_1_month")
-            )
-            MonochromeTogglePill(
-                text = stringResource(R.string.add_edit_custom_chip),
-                selected = expiryDateMillis != null && expDaysFromNow !in 6..8 && expDaysFromNow !in 28..31,
-                onClick = { onShowExpiryDatePickerChange(true) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("due_chip_custom")
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.add_edit_due_date_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PureBlack,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = dueDateSummaryText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SecondaryInkGrey,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (showDueDateSection) UdhaarIcons.ExpandLess else UdhaarIcons.ExpandMore,
+                contentDescription = if (showDueDateSection) stringResource(R.string.cd_collapse_details) else stringResource(R.string.cd_expand_details),
+                tint = PureBlack
             )
         }
 
-        DateSelectorRow(
-            label = stringResource(R.string.verification_label_due_date),
-            valueText = expiryDateMillis?.let { InterestCalculator.formatDate(it) }
-                ?: stringResource(R.string.add_edit_no_due_date_open_ended),
-            onSelectClick = { onShowExpiryDatePickerChange(true) },
-            onClearClick = expiryDateMillis?.let { { onExpiryDateMillisChange(null) } },
-            testTag = "expiry_date_selector"
-        )
+        AnimatedVisibility(visible = showDueDateSection) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MonochromeTogglePill(
+                        text = stringResource(R.string.add_edit_due_in_1_week),
+                        selected = expDaysFromNow in 6..8,
+                        onClick = { onExpiryDateMillisChange(oneWeekMs) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("due_chip_1_week")
+                    )
+                    MonochromeTogglePill(
+                        text = stringResource(R.string.add_edit_due_in_1_month),
+                        selected = expDaysFromNow in 28..31,
+                        onClick = { onExpiryDateMillisChange(oneMonthMs) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("due_chip_1_month")
+                    )
+                    MonochromeTogglePill(
+                        text = stringResource(R.string.add_edit_custom_chip),
+                        selected = expiryDateMillis != null && expDaysFromNow !in 6..8 && expDaysFromNow !in 28..31,
+                        onClick = { onShowExpiryDatePickerChange(true) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("due_chip_custom")
+                    )
+                }
 
-        HorizontalDivider(color = BorderGrey, thickness = 1.dp)
+                DateSelectorRow(
+                    label = stringResource(R.string.verification_label_due_date),
+                    valueText = dueDateSummaryText,
+                    onSelectClick = { onShowExpiryDatePickerChange(true) },
+                    onClearClick = expiryDateMillis?.let { { onExpiryDateMillisChange(null) } },
+                    testTag = "expiry_date_selector"
+                )
+            }
+        }
+
+        val dynamicMoreSummary = remember(phoneNumber, paymentMode, isInterestEnabled, interestRateText, reminderDateMillis, notes, allCurrentAttachments.size) {
+            val parts = mutableListOf<String>()
+            if (phoneNumber.isNotBlank()) parts.add(InterestCalculator.maskPhoneNumber(phoneNumber))
+            parts.add(paymentMode.label)
+            if (isInterestEnabled) parts.add("Interest ${interestRateText.ifBlank { "0" }}%")
+            if (reminderDateMillis != null) parts.add("Reminder")
+            if (notes.isNotBlank()) parts.add("Note")
+            if (allCurrentAttachments.isNotEmpty()) parts.add("${allCurrentAttachments.size} file(s)")
+            parts.joinToString(" • ")
+        }
 
         Row(
             modifier = Modifier
@@ -162,7 +227,7 @@ fun AddEditTermsAndInterestSection(
                 .background(SubtleSurfaceGrey, RoundedCornerShape(12.dp))
                 .border(1.dp, BorderGrey, RoundedCornerShape(12.dp))
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onToggleMoreDetails)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("toggle_more_details_button"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -172,12 +237,20 @@ fun AddEditTermsAndInterestSection(
                     text = stringResource(R.string.ui_str_more_details_optional_ae1cdb),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = PureBlack
+                    color = PureBlack,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = stringResource(R.string.ui_str_payment_mode_interest_reminder_note_2fcbd3),
+                    text = if (phoneNumber.isNotBlank() || paymentMode != PaymentMode.CASH || isInterestEnabled || reminderDateMillis != null || notes.isNotBlank() || allCurrentAttachments.isNotEmpty()) {
+                        dynamicMoreSummary
+                    } else {
+                        stringResource(R.string.add_edit_more_details_summary)
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = SecondaryInkGrey
+                    color = SecondaryInkGrey,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(
@@ -192,6 +265,39 @@ fun AddEditTermsAndInterestSection(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                var showPhoneText by rememberSaveable { mutableStateOf(false) }
+                OutlinedTextField(
+                    value = phoneNumber,
+                    onValueChange = {
+                        onPhoneNumberChange(it)
+                        showPhoneText = true
+                    },
+                    label = { Text(stringResource(R.string.ui_str_phone_whatsapp_number_optional_8c9f19)) },
+                    placeholder = { Text(stringResource(R.string.ui_fmt_98_10_cc0f5d, currency.defaultCountryCode)) },
+                    singleLine = true,
+                    visualTransformation = if (showPhoneText) VisualTransformation.None else PhoneMaskVisualTransformation,
+                    trailingIcon = if (phoneNumber.isNotBlank()) {
+                        {
+                            AppIconButton(onClick = { showPhoneText = !showPhoneText }) {
+                                Icon(
+                                    imageVector = if (showPhoneText) UdhaarIcons.VisibilityOff else UdhaarIcons.Visibility,
+                                    contentDescription = if (showPhoneText) stringResource(R.string.cd_hide_amounts) else stringResource(R.string.cd_show_amounts),
+                                    tint = PureBlack
+                                )
+                            }
+                        }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Phone,
+                        imeAction = ImeAction.Next
+                    ),
+                    colors = textFieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("phone_number_input")
+                )
+
                 Text(
                     text = stringResource(R.string.ui_str_payment_mode_8fbf2e),
                     style = MaterialTheme.typography.labelMedium,

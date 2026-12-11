@@ -348,7 +348,7 @@
     <string name="ui_str_payment_proof_image_receipt_5f4055">Payment proof (image receipt)</string>
     <string name="ui_str_payment_proof_pdf_document_28f436">Payment proof (PDF document)</string>
     <string name="ui_str_people_contact_management_ed3067">People &amp; contact management</string>
-    <string name="ui_str_people_parties_khata_815a6c">People &amp; parties khata</string>
+    <string name="ui_str_people_parties_khata_815a6c">People &amp; Parties</string>
     <string name="ui_str_person_or_business_name_d8fb90">Person or business name *</string>
     <string name="ui_str_phone_not_set_in_settings_d8a427">Phone not set in Settings</string>
     <string name="ui_str_phone_pin_bio_4ca34f">Phone PIN / Bio</string>
@@ -409,7 +409,7 @@
     <string name="ui_str_scan_inside_udhaar_or_any_27d0ff">Scan inside Udhaar or any camera to verify at udhaar.jyotirmoyb.com/u/...</string>
     <string name="ui_str_scan_this_qr_code_with_81d1dd">Scan this QR code with any phone camera to open Udhaar on Google Play, or share the invite link below.</string>
     <string name="ui_str_search_contacts_by_name_or_e69b48">Search contacts by name or phone…</string>
-    <string name="ui_str_search_people_by_name_phone_d675ac">Search people by name, phone, UPI ID, or tag…</string>
+    <string name="ui_str_search_people_by_name_phone_d675ac">Search name, phone, or UPI…</string>
     <string name="ui_str_select_all_9ea8d5">Select all</string>
     <string name="ui_str_select_contacts_81e51b">Select contacts</string>
     <string name="ui_str_send_polite_reminder_without_numeri_6457c4">Send polite reminder without numeric figures</string>
@@ -1328,5 +1328,40 @@
     <string name="widget_all_clear">All clear</string>
     <string name="widget_add_udhaar_btn">+ Add</string>
     <string name="cd_home_sync_status">Account and cloud sync status</string>
+    <string name="people_contacts_count_fmt">Contacts (%1$d)</string>
+    <string name="party_action_view_ledger">View Ledger</string>
+    <string name="party_no_phone_saved">Tap to view ledger</string>
+    <string name="add_edit_due_date_title">Due date (Optional)</string>
+    <string name="add_edit_more_details_summary">Phone, payment mode, interest, reminder &amp; notes</string>
+    <string name="party_detail_subtitle_compact">Party khata</string>
+    <string name="party_detail_more_actions_title">Statements, UPI &amp; more actions</string>
+    <string name="party_detail_more_actions_subtitle">Receipt, PDF, UPI payback, SMS &amp; backup</string>
+    <string name="party_detail_action_verify">Verify</string>
+    <string name="party_detail_action_verified">Verified</string>
+    <string name="party_detail_open_record">Open details</string>
+    <string name="party_modal_more_details_title">More details (Optional)</string>
+    <string name="party_modal_more_details_subtitle">Alt phone, UPI ID, email, notes &amp; language</string>
+    <string name="party_modal_upi_short_label">Party UPI ID (Optional)</string>
+    <string name="party_modal_custom_tag_label">Custom tag (Optional)</string>
+    <string name="party_modal_tag_section_label">Tag (Optional)</string>
+    <string name="party_modal_photo_tap_hint">Tap photo</string>
+    <string name="party_modal_save_compact">Save profile</string>
+    <string name="reminder_customize_title">Customize message</string>
+    <string name="reminder_summary_upi_on">UPI on</string>
+    <string name="reminder_summary_upi_off">No UPI</string>
+    <string name="reminder_summary_amount_hidden">Amount hidden</string>
+    <string name="reminder_channel_chat_short">Chat</string>
+    <string name="group_split_options_title">Split options</string>
+    <string name="group_split_active_groups_tap_hint">Tap to view or filter active groups</string>
+    <string name="group_split_include_me_short">Include me</string>
+    <string name="group_split_exclude_me_short">Others only</string>
+    <string name="group_split_add_custom_person_toggle">Add new person manually</string>
+    <string name="installment_interest_section_title">Interest options</string>
+    <string name="installment_schedule_section_fmt">Edit schedule &amp; dates (%1$d)</string>
+    <string name="installment_schedule_summary_fmt">First due %1$s • Tap to customize</string>
+    <string name="installment_per_payment_fmt">%1$d × %2$s</string>
+    <string name="installment_manual_caption">Manual reminders only — no automatic bank debit</string>
 </resources>
+
+
 

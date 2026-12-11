@@ -286,14 +286,14 @@ internal fun SearchAndFilterBar(
                                 color = if (isSelected) PureBlack else BorderGrey,
                                 shape = UdhaarShapeTokens.Corner8
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = filter.label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                             ),
                             color = chipContentColor,
@@ -306,7 +306,7 @@ internal fun SearchAndFilterBar(
                                     color = if (isSelected) CardSurfaceWhite.copy(alpha = 0.2f) else SubtleSurfaceGrey,
                                     shape = UdhaarShapeTokens.Pill
                                 )
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                                 .testTag("filter_badge_${filter.name.lowercase()}"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -314,7 +314,7 @@ internal fun SearchAndFilterBar(
                                 text = count.toString(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = IbmPlexMonoFamily,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = chipContentColor,

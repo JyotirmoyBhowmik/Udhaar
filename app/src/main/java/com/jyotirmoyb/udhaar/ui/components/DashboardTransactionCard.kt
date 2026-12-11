@@ -228,10 +228,16 @@ internal fun TransactionCardItem(
     val formattedCardAmount = compactCurrencyDisplay(
         InterestCalculator.formatCurrencyPrivacy(displayAmount, tx.currency, isAmountsHidden)
     )
-    val cardAmountFontSize = when {
-        formattedCardAmount.length <= 8 -> 16.5.sp
-        formattedCardAmount.length <= 11 -> 14.5.sp
-        else -> 12.5.sp
+    // Compact tabular mono amount sizing: Line 2 matches Line 3's compact font scale for both Receivable & Payable
+    val collapsedAmountFontSize = when {
+        formattedCardAmount.length <= 10 -> 12.sp
+        formattedCardAmount.length <= 13 -> 11.5.sp
+        else -> 11.sp
+    }
+    val expandedAmountFontSize = when {
+        formattedCardAmount.length <= 8 -> 14.5.sp
+        formattedCardAmount.length <= 11 -> 13.5.sp
+        else -> 12.sp
     }
 
     Surface(
@@ -264,11 +270,11 @@ internal fun TransactionCardItem(
                         onCardClick()
                     }
                 }
-                .padding(horizontal = 12.dp, vertical = if (isCardExpanded) 12.dp else 9.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isCardExpanded) 8.dp else 5.dp)
+                .padding(horizontal = 12.dp, vertical = if (isCardExpanded) 10.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCardExpanded) 5.dp else 4.dp)
         ) {
             if (!isCardExpanded) {
-                // v19 Row 1: [Avatar] [Name...] [Given pill] [Payment mode pill] ... [Amount] [v]
+                // Line 1: [Avatar] [Full Name...] [v]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -279,19 +285,19 @@ internal fun TransactionCardItem(
                             .weight(1f)
                             .padding(end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         PersonAvatar(
                             name = tx.partyName,
                             photoUri = partyPhotoUri,
-                            size = 32.dp,
+                            size = 28.dp,
                             modifier = Modifier.udhaarSharedElement("tx_avatar_${tx.id}")
                         )
                         Text(
                             text = tx.partyName,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 13.sp,
-                                letterSpacing = (-0.25).sp,
+                                fontSize = 13.5.sp,
+                                letterSpacing = (-0.2).sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = PureBlack,
@@ -308,13 +314,35 @@ internal fun TransactionCardItem(
                                 )
                                 .udhaarSharedBounds("tx_name_${tx.id}")
                         )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.card_expand_details),
+                        tint = SecondaryInkGrey,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Line 2: [Given/Taken] [Online/Cash] [Settled/Group?] ... [Compact Amount]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .background(
                                     color = if (isGiven) PureBlack else PayableCardBg,
                                     shape = UdhaarShapeTokens.Pill
                                 )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = if (isGiven) stringResource(R.string.ui_str_given_567b49) else stringResource(R.string.ui_str_taken_7abbf5),
@@ -330,7 +358,7 @@ internal fun TransactionCardItem(
                         Box(
                             modifier = Modifier
                                 .background(MutedChipGrey, UdhaarShapeTokens.Pill)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = tx.paymentMode.shortBadge,
@@ -342,6 +370,42 @@ internal fun TransactionCardItem(
                                 maxLines = 1,
                                 softWrap = false
                             )
+                        }
+                        if (tx.isSettled) {
+                            Box(
+                                modifier = Modifier
+                                    .background(ReceivableCardBg, UdhaarShapeTokens.Pill)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.status_badge_settled),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = ReceivableCardInk,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        } else if (summary.isOverdue) {
+                            Box(
+                                modifier = Modifier
+                                    .background(PayableCardBg, UdhaarShapeTokens.Pill)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = summary.dueStatusText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = PayableCardInk,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         if (groupTag != null) {
                             Box(
@@ -363,36 +427,25 @@ internal fun TransactionCardItem(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = formattedCardAmount,
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontFamily = IbmPlexMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = cardAmountFontSize,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = PureBlack,
-                            maxLines = 1,
-                            softWrap = false,
-                            textDecoration = if (tx.isSettled) TextDecoration.LineThrough else TextDecoration.None,
-                            modifier = Modifier
-                                .udhaarSharedBounds("tx_amount_${tx.id}")
-                                .testTag("tx_card_amount_${tx.id}")
-                        )
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = stringResource(R.string.card_expand_details),
-                            tint = PureBlack,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Text(
+                        text = formattedCardAmount,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = IbmPlexMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = collapsedAmountFontSize,
+                            letterSpacing = (-0.3).sp
+                        ),
+                        color = if (!isGiven && !tx.isSettled) PayableCardInk else PureBlack,
+                        maxLines = 1,
+                        softWrap = false,
+                        textDecoration = if (tx.isSettled) TextDecoration.LineThrough else TextDecoration.None,
+                        modifier = Modifier
+                            .udhaarSharedBounds("tx_amount_${tx.id}")
+                            .testTag("tx_card_amount_${tx.id}")
+                    )
                 }
 
-                // v19 Row 2: [Amount lent: ₹ ... | Interest: ...] ... [Show details]
+                // Line 3: [Amount lent/borrowed: ₹ ...] ... [Show details]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -436,7 +489,7 @@ internal fun TransactionCardItem(
                     attachmentsCount = attachmentsCount,
                     installmentProgress = installmentProgress,
                     formattedCardAmount = formattedCardAmount,
-                    cardAmountFontSize = cardAmountFontSize,
+                    cardAmountFontSize = expandedAmountFontSize,
                     onCollapse = { isCardExpanded = false },
                     onChatClick = onChatClick,
                     onWhatsAppClick = onWhatsAppClick,

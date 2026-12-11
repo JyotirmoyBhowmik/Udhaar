@@ -5,15 +5,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
@@ -34,37 +36,46 @@ import androidx.compose.material.icons.filled.Warning
 import com.jyotirmoyb.udhaar.ui.icons.UdhaarIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jyotirmoyb.udhaar.R
 import com.jyotirmoyb.udhaar.data.CurrencyType
 import com.jyotirmoyb.udhaar.data.PartyEntity
 import com.jyotirmoyb.udhaar.ui.PartyKhataSummary
 import com.jyotirmoyb.udhaar.ui.PartySortOption
 import com.jyotirmoyb.udhaar.ui.theme.BorderGrey
+import com.jyotirmoyb.udhaar.ui.theme.CardSurfaceWhite
+import com.jyotirmoyb.udhaar.ui.theme.MutedInkGrey
 import com.jyotirmoyb.udhaar.ui.theme.PureBlack
 import com.jyotirmoyb.udhaar.ui.theme.PureWhite
 import com.jyotirmoyb.udhaar.ui.theme.SecondaryInkGrey
 import com.jyotirmoyb.udhaar.ui.theme.SubtleSurfaceGrey
+import com.jyotirmoyb.udhaar.ui.theme.UdhaarShapeTokens
+import com.jyotirmoyb.udhaar.ui.theme.UdhaarSpacing
 import com.jyotirmoyb.udhaar.util.CalculatedUdhaarSummary
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PeopleDirectoryContent(
     partyKhataList: List<PartyKhataSummary>,
@@ -91,6 +102,7 @@ fun PeopleDirectoryContent(
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
     var selectedAdaptivePartyId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWidePane = maxWidth >= 600.dp
@@ -109,45 +121,126 @@ fun PeopleDirectoryContent(
                     .widthIn(max = 700.dp)
                     .testTag("people_directory_lazy_list"),
                 contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = 12.dp,
-                    bottom = 88.dp
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 120.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(UdhaarSpacing.Small)
             ) {
+                // Single-line compact search bar matching Active page
+                item(key = "people_search_bar") {
+                    Box(
+                        modifier = udhaarAnimateItem(reducedMotion)
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(UdhaarShapeTokens.Corner12)
+                            .background(CardSurfaceWhite)
+                            .border(1.dp, BorderGrey, UdhaarShapeTokens.Corner12)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(R.string.cd_search),
+                                tint = SecondaryInkGrey,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            val searchPlaceholder = stringResource(R.string.ui_str_search_people_by_name_phone_d675ac)
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = searchPlaceholder,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                                        color = MutedInkGrey,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 12.5.sp,
+                                        color = PureBlack
+                                    ),
+                                    cursorBrush = SolidColor(PureBlack),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics { contentDescription = searchPlaceholder }
+                                        .testTag("people_search_input")
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { onSearchQueryChange("") }
+                                        .testTag("clear_people_search_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = stringResource(R.string.cd_clear_search),
+                                        tint = SecondaryInkGrey,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Compact People header card with non-truncating title + sleek Import & Add buttons
                 item(key = "people_header_card") {
                     Row(
                         modifier = udhaarAnimateItem(reducedMotion)
                             .fillMaxWidth()
-                            .border(1.5.dp, PureBlack, RoundedCornerShape(12.dp))
+                            .border(1.dp, PureBlack, RoundedCornerShape(12.dp))
                             .background(PureBlack, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 6.dp)
+                        ) {
                             Text(
                                 text = stringResource(R.string.ui_str_people_parties_khata_815a6c),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 color = PureWhite,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = stringResource(R.string.ui_fmt_contacts_tap_for_individual_ledger_ccac4b, partyKhataList.size),
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stringResource(R.string.people_contacts_count_fmt, partyKhataList.size),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = BorderGrey,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
                                 onClick = onOpenContactPicker,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, PureWhite),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = SubtleSurfaceGrey,
                                     contentColor = PureBlack
@@ -160,17 +253,25 @@ fun PeopleDirectoryContent(
                                 Icon(
                                     imageVector = UdhaarIcons.Contacts,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.ui_str_import_b034fe), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = stringResource(R.string.ui_str_import_b034fe),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
 
                             OutlinedButton(
                                 onClick = onAddPartyClick,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, PureWhite),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = PureWhite,
                                     contentColor = PureBlack
@@ -183,10 +284,18 @@ fun PeopleDirectoryContent(
                                 Icon(
                                     imageVector = UdhaarIcons.PersonAdd,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.ui_str_add_party_8ae111), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = stringResource(R.string.ui_str_add_party_8ae111),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -205,7 +314,9 @@ fun PeopleDirectoryContent(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             ) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = PureBlack, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -241,65 +352,85 @@ fun PeopleDirectoryContent(
                     }
                 }
 
-                item(key = "people_search_bar") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.ui_str_search_people_by_name_phone_d675ac),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = SecondaryInkGrey
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = stringResource(R.string.cd_search),
-                                tint = PureBlack
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                AppIconButton(onClick = { onSearchQueryChange("") }) {
+                // Single-row People section header + compact Sort dropdown matching Active page
+                item(key = "people_sort_options") {
+                    Row(
+                        modifier = udhaarAnimateItem(reducedMotion)
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.people_contacts_count_fmt, partyKhataList.size),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = SecondaryInkGrey
+                        )
+
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .pressScaleFeedback()
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { sortMenuExpanded = true }
+                                    .testTag("sort_people_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(UdhaarShapeTokens.Corner8)
+                                        .background(CardSurfaceWhite, UdhaarShapeTokens.Corner8)
+                                        .border(1.dp, BorderGrey, UdhaarShapeTokens.Corner8)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.Clear,
-                                        contentDescription = stringResource(R.string.cd_clear_search),
-                                        tint = PureBlack
+                                        imageVector = UdhaarIcons.Sort,
+                                        contentDescription = stringResource(R.string.cd_sort_and_filter_date_range),
+                                        tint = PureBlack,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = partySortOption.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = PureBlack,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PureBlack,
-                            unfocusedBorderColor = BorderGrey,
-                            cursorColor = PureBlack,
-                            focusedContainerColor = PureWhite,
-                            unfocusedContainerColor = SubtleSurfaceGrey
-                        ),
-                        modifier = udhaarAnimateItem(reducedMotion)
-                            .fillMaxWidth()
-                            .testTag("people_search_input")
-                    )
-                }
 
-                item(key = "people_sort_options") {
-                    FlowRow(
-                        modifier = udhaarAnimateItem(reducedMotion)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PartySortOption.entries.forEach { option ->
-                            val isSelected = partySortOption == option
-                            MonochromeTogglePill(
-                                text = stringResource(R.string.people_sort_chip_fmt, option.label.uppercase()),
-                                selected = isSelected,
-                                onClick = { onSortOptionChange(option) },
-                                modifier = Modifier.testTag("sort_party_${option.name.lowercase()}")
-                            )
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false },
+                                modifier = Modifier.background(CardSurfaceWhite)
+                            ) {
+                                PartySortOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.ui_fmt_sort_ac397d, option.label),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (option == partySortOption) FontWeight.Bold else FontWeight.Normal,
+                                                color = PureBlack
+                                            )
+                                        },
+                                        onClick = {
+                                            sortMenuExpanded = false
+                                            onSortOptionChange(option)
+                                        },
+                                        modifier = Modifier.testTag("sort_party_${option.name.lowercase()}")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

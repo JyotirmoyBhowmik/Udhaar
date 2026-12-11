@@ -93,133 +93,138 @@ internal fun ExpandedTransactionCardContent(
     val tx = summary.transaction
     val isGiven = tx.transactionType == TransactionType.GIVEN
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+    // Row 1: All status pills cleanly on ONE full-width horizontal line
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .padding(end = 6.dp)
+                .background(
+                    color = if (isGiven) PureBlack else PayableCardBg,
+                    shape = UdhaarShapeTokens.Corner8
+                )
+                .padding(horizontal = 7.dp, vertical = 2.dp)
         ) {
+            Text(
+                text = if (isGiven) stringResource(R.string.ui_str_given_567b49) else stringResource(R.string.ui_str_taken_7abbf5),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                color = if (isGiven) CardSurfaceWhite else PayableCardInk,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Box(
+            modifier = Modifier
+                .background(MutedChipGrey, UdhaarShapeTokens.Corner8)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = tx.paymentMode.shortBadge,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                color = PureBlack,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Box(
+            modifier = Modifier
+                .background(MutedChipGrey, UdhaarShapeTokens.Corner8)
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = tx.currency.code,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                color = SecondaryInkGrey,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        StatusAtAGlanceBadge(
+            summary = summary,
+            compact = true,
+            modifier = Modifier.testTag("tx_verification_badge_${tx.id}")
+        )
+        if (unreadCount > 0) {
             Box(
                 modifier = Modifier
-                    .background(
-                        color = if (isGiven) PureBlack else PayableCardBg,
-                        shape = UdhaarShapeTokens.Corner8
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .background(PureBlack, UdhaarShapeTokens.Corner8)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("tx_unread_badge_${tx.id}")
             ) {
                 Text(
-                    text = if (isGiven) stringResource(R.string.ui_str_given_567b49) else stringResource(R.string.ui_str_taken_7abbf5),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    color = if (isGiven) CardSurfaceWhite else PayableCardInk,
+                    text = stringResource(R.string.ui_fmt_symbol_301919, unreadCount),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = CardSurfaceWhite,
                     maxLines = 1,
                     softWrap = false
                 )
             }
+        }
+        if (attachmentsCount > 0) {
             Box(
                 modifier = Modifier
-                    .background(MutedChipGrey, UdhaarShapeTokens.Corner8)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .background(SubtleSurfaceGrey, UdhaarShapeTokens.Corner8)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("tx_attachments_badge_${tx.id}")
             ) {
                 Text(
-                    text = tx.paymentMode.shortBadge,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    text = stringResource(R.string.ui_fmt_symbol_e20cea, attachmentsCount),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    fontWeight = FontWeight.SemiBold,
                     color = PureBlack,
                     maxLines = 1,
                     softWrap = false
                 )
             }
+        }
+        if (installmentProgress?.hasOverdue == true) {
             Box(
                 modifier = Modifier
-                    .background(MutedChipGrey, UdhaarShapeTokens.Corner8)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .background(MaterialTheme.colorScheme.errorContainer, UdhaarShapeTokens.Corner8)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .testTag("tx_installment_late_badge_${tx.id}")
             ) {
                 Text(
-                    text = tx.currency.code,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = SecondaryInkGrey,
+                    text = stringResource(R.string.badge_late),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                     maxLines = 1,
                     softWrap = false
                 )
             }
-            StatusAtAGlanceBadge(
-                summary = summary,
-                modifier = Modifier.testTag("tx_verification_badge_${tx.id}")
-            )
-            if (unreadCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .background(PureBlack, UdhaarShapeTokens.Corner8)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .testTag("tx_unread_badge_${tx.id}")
-                ) {
-                    Text(
-                        text = stringResource(R.string.ui_fmt_symbol_301919, unreadCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = CardSurfaceWhite,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            if (attachmentsCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .background(SubtleSurfaceGrey, UdhaarShapeTokens.Corner8)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .testTag("tx_attachments_badge_${tx.id}")
-                ) {
-                    Text(
-                        text = stringResource(R.string.ui_fmt_symbol_e20cea, attachmentsCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PureBlack,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            if (installmentProgress?.hasOverdue == true) {
-                Box(
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.errorContainer, UdhaarShapeTokens.Corner8)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .testTag("tx_installment_late_badge_${tx.id}")
-                ) {
-                    Text(
-                        text = stringResource(R.string.badge_late),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
         }
+    }
+
+    // Row 2: Due days directly underneath the badges + compact menu & collapse actions
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = summary.dueStatusText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = IbmPlexMonoFamily,
+                fontSize = 11.5.sp,
+                fontWeight = if (summary.isOverdue || tx.isSettled) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (summary.isOverdue) PayableCardInk else SecondaryInkGrey,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 6.dp)
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            Text(
-                text = summary.dueStatusText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = IbmPlexMonoFamily,
-                    fontSize = 12.sp,
-                    fontWeight = if (summary.isOverdue || tx.isSettled) FontWeight.SemiBold else FontWeight.Normal
-                ),
-                color = if (summary.isOverdue) PayableCardInk else SecondaryInkGrey,
-                maxLines = 1,
-                softWrap = false
-            )
-
             var showReminderMenu by remember { mutableStateOf(false) }
             Box {
                 AppIconButton(
@@ -285,7 +290,7 @@ internal fun ExpandedTransactionCardContent(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = stringResource(R.string.card_collapse_details),
                     tint = SecondaryInkGrey,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -299,23 +304,23 @@ internal fun ExpandedTransactionCardContent(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp),
+                .padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PersonAvatar(
                 name = tx.partyName,
                 photoUri = partyPhotoUri,
-                size = 40.dp,
+                size = 34.dp,
                 modifier = Modifier.udhaarSharedElement("tx_avatar_${tx.id}")
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = tx.partyName,
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontSize = 13.5.sp,
-                        lineHeight = 17.sp,
-                        letterSpacing = (-0.25).sp,
+                        lineHeight = 16.sp,
+                        letterSpacing = (-0.2).sp,
                         fontWeight = FontWeight.SemiBold
                     ),
                     color = PureBlack,
@@ -336,7 +341,7 @@ internal fun ExpandedTransactionCardContent(
                         text = InterestCalculator.maskPhoneNumber(tx.phoneNumber),
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = IbmPlexMonoFamily,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         ),
                         color = SecondaryInkGrey,
                         maxLines = 1,
@@ -352,9 +357,9 @@ internal fun ExpandedTransactionCardContent(
                 fontFamily = IbmPlexMonoFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = cardAmountFontSize,
-                letterSpacing = (-0.5).sp
+                letterSpacing = (-0.4).sp
             ),
-            color = PureBlack,
+            color = if (!isGiven && !tx.isSettled) PayableCardInk else PureBlack,
             maxLines = 1,
             softWrap = false,
             textDecoration = if (tx.isSettled) TextDecoration.LineThrough else TextDecoration.None,
@@ -368,7 +373,7 @@ internal fun ExpandedTransactionCardContent(
         text = InterestCalculator.formatSubtitleBreakdownPrivacy(summary, isAmountsHidden),
         style = MaterialTheme.typography.bodySmall.copy(
             fontFamily = IbmPlexMonoFamily,
-            fontSize = 12.sp
+            fontSize = 11.5.sp
         ),
         color = SecondaryInkGrey,
         modifier = Modifier.testTag("tx_card_breakdown_${tx.id}")
@@ -379,7 +384,7 @@ internal fun ExpandedTransactionCardContent(
             text = stringResource(R.string.ui_fmt_symbol_c8354b, tx.notes),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontStyle = FontStyle.Italic,
-                fontSize = 14.sp
+                fontSize = 12.5.sp
             ),
             color = SecondaryInkGrey,
             maxLines = 2,
@@ -447,7 +452,7 @@ internal fun ExpandedTransactionCardContent(
         }
     }
 
-    HorizontalDivider(color = BorderGrey.copy(alpha = 0.7f), thickness = 1.dp)
+    HorizontalDivider(color = BorderGrey.copy(alpha = 0.6f), thickness = 1.dp)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -457,13 +462,13 @@ internal fun ExpandedTransactionCardContent(
         Text(
             text = if (tx.isSettled) stringResource(R.string.ui_str_tap_for_receipt_693fae) else stringResource(R.string.ui_str_tap_for_repayment_receipt_bc12be),
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium
             ),
-            color = PureBlack,
+            color = SecondaryInkGrey,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp),
+                .padding(end = 6.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -474,7 +479,7 @@ internal fun ExpandedTransactionCardContent(
                 .pressScaleFeedback()
                 .clip(UdhaarShapeTokens.Corner8)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onChatClick)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("card_chat_button_${tx.id}"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -483,12 +488,12 @@ internal fun ExpandedTransactionCardContent(
                 imageVector = UdhaarIcons.ChatBubbleOutline,
                 contentDescription = stringResource(R.string.cd_open_chat_for_fmt, tx.partyName),
                 tint = SecondaryInkGrey,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
             if (unreadCount > 0) {
                 Text(
                     text = stringResource(R.string.ui_fmt_chat_40e9c8, unreadCount),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = PureBlack
                 )
@@ -578,7 +583,7 @@ internal fun ExpandedTransactionCardContent(
     if (!tx.isSettled && (onQuickRecordPaymentClick != null || onShareVerificationLinkClick != null)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onQuickRecordPaymentClick != null) {
@@ -590,18 +595,20 @@ internal fun ExpandedTransactionCardContent(
                         .pressScaleFeedback()
                         .testTag("card_quick_pay_button_${tx.id}"),
                     shape = UdhaarShapeTokens.Corner12,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = UdhaarIcons.Payments,
                         contentDescription = stringResource(R.string.quick_action_record_payment),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.quick_action_record_payment),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -616,18 +623,20 @@ internal fun ExpandedTransactionCardContent(
                         .pressScaleFeedback()
                         .testTag("card_verify_link_button_${tx.id}"),
                     shape = UdhaarShapeTokens.Corner12,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = UdhaarIcons.Verified,
                         contentDescription = stringResource(R.string.quick_action_verify_link),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.quick_action_verify_link),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -638,7 +647,7 @@ internal fun ExpandedTransactionCardContent(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Button(
@@ -649,7 +658,7 @@ internal fun ExpandedTransactionCardContent(
                 .pressScaleFeedback()
                 .testTag("card_qr_button_${tx.id}"),
             shape = UdhaarShapeTokens.Corner12,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MutedChipGrey,
                 contentColor = PureBlack
@@ -659,13 +668,13 @@ internal fun ExpandedTransactionCardContent(
             Icon(
                 imageVector = UdhaarIcons.QrCode2,
                 contentDescription = stringResource(R.string.cd_get_qr_or_receipt_for_fmt, tx.partyName),
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = stringResource(R.string.ui_str_get_qr_receipt_2aa81f),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 maxLines = 1,
@@ -681,7 +690,7 @@ internal fun ExpandedTransactionCardContent(
                 .pressScaleFeedback()
                 .testTag("card_whatsapp_button_${tx.id}"),
             shape = UdhaarShapeTokens.Corner12,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = PureBlack,
                 contentColor = CardSurfaceWhite
@@ -691,13 +700,13 @@ internal fun ExpandedTransactionCardContent(
             Icon(
                 imageVector = Icons.Default.Notifications,
                 contentDescription = stringResource(R.string.cd_send_reminder_to_fmt, tx.partyName),
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = stringResource(R.string.ui_str_send_reminder_1e475a),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = CardSurfaceWhite,

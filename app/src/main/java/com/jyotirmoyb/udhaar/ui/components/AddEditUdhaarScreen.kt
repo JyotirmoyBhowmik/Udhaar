@@ -210,14 +210,8 @@ fun AddEditUdhaarScreen(
     var showReminderDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by rememberSaveable { mutableStateOf(false) }
     val isEditingExisting = initialTransaction != null && initialTransaction.id > 0L
-    val hasOptionalDetailsFilled = isEditingExisting && (
-        initialTransaction.isInterestEnabled ||
-            initialTransaction.reminderDateMillis != null ||
-            initialTransaction.notes.isNotBlank() ||
-            initialTransaction.paymentMode != PaymentMode.CASH ||
-            existingAttachments.isNotEmpty()
-        )
-    var showMoreDetails by rememberSaveable { mutableStateOf(hasOptionalDetailsFilled) }
+    var showDueDateSection by rememberSaveable { mutableStateOf(false) }
+    var showMoreDetails by rememberSaveable { mutableStateOf(false) }
 
     if (showDeleteConfirmDialog && initialTransaction != null) {
         DeleteTransactionConfirmDialog(
@@ -310,12 +304,12 @@ fun AddEditUdhaarScreen(
                     .fillMaxWidth()
                     .background(PureWhite)
                     .statusBarsPadding()
-                    .padding(top = 6.dp)
+                    .padding(top = 2.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -376,36 +370,9 @@ fun AddEditUdhaarScreen(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = UdhaarSpacing.Large, vertical = UdhaarSpacing.Medium),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isEditingExisting && onDeleteTransaction != null) {
-                        OutlinedButton(
-                            onClick = { showDeleteConfirmDialog = true },
-                            modifier = Modifier
-                                .weight(0.9f)
-                                .heightIn(min = 48.dp)
-                                .pressScaleFeedback()
-                                .testTag("edit_delete_transaction_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = UdhaarIcons.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.ui_str_delete_d6f563),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
                     OutlinedButton(
                         onClick = onCancel,
                         modifier = Modifier
@@ -476,22 +443,22 @@ fun AddEditUdhaarScreen(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp)
                     .testTag("adaptive_centered_form_container"),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val currentValidationError = validationError
                 if (currentValidationError != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, PureBlack, RoundedCornerShape(12.dp))
-                            .background(SubtleSurfaceGrey, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .border(1.dp, PureBlack, RoundedCornerShape(10.dp))
+                            .background(SubtleSurfaceGrey, RoundedCornerShape(10.dp))
+                            .padding(10.dp)
                     ) {
                         Text(
                             text = currentValidationError,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = PureBlack
                         )
@@ -508,7 +475,6 @@ fun AddEditUdhaarScreen(
                         validationError = null
                     },
                     phoneNumber = phoneNumber,
-                    onPhoneNumberChange = { phoneNumber = it },
                     onSelectSavedParty = { savedParty ->
                         selectedPartyId = savedParty.partyId.takeIf { it > 0L }
                         partyName = savedParty.name
@@ -532,12 +498,13 @@ fun AddEditUdhaarScreen(
                     onOpenInAppContactPicker = onOpenInAppContactPicker
                 )
 
-                HorizontalDivider(color = BorderGrey, thickness = 1.dp)
-
                 AddEditTermsAndInterestSection(
                     context = context,
                     reducedMotion = reducedMotion,
                     plainAmountLabel = plainAmountLabel,
+                    currency = currency,
+                    phoneNumber = phoneNumber,
+                    onPhoneNumberChange = { phoneNumber = it },
                     paymentMode = paymentMode,
                     onPaymentModeChange = { paymentMode = it },
                     isInterestEnabled = isInterestEnabled,
@@ -558,6 +525,8 @@ fun AddEditUdhaarScreen(
                     onReminderDateMillisChange = { reminderDateMillis = it },
                     notes = notes,
                     onNotesChange = { notes = it },
+                    showDueDateSection = showDueDateSection,
+                    onToggleDueDateSection = { showDueDateSection = !showDueDateSection },
                     showMoreDetails = showMoreDetails,
                     onToggleMoreDetails = { showMoreDetails = !showMoreDetails },
                     showStartDatePicker = showStartDatePicker,
@@ -578,7 +547,7 @@ fun AddEditUdhaarScreen(
                     textFieldColors = textFieldColors
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

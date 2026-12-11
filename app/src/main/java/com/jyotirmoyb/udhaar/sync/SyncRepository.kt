@@ -51,6 +51,9 @@ class SyncRepository(
 
     private val recentErrorLog = CopyOnWriteArrayList<String>()
 
+    @Volatile
+    private var errorSequence: Long = 0L
+
     fun getLocalHlc(): Hlc = syncEnqueuer.getLocalHlc()
 
     fun getLastPulledCursor(): Long = lastPulledCursor
@@ -69,6 +72,7 @@ class SyncRepository(
 
     fun recordSyncError(error: SyncError) {
         val now = nowProvider()
+        errorSequence += 1L
         _lastSyncError.value = error
         tokenStore?.setLastSyncError(
             code = error.code,
@@ -813,13 +817,24 @@ class SyncRepository(
             SafeLogger.i("SyncRepository", "Cloud sync disabled or signed out. Zero network calls.")
             return@withContext true
         }
+        val errorSeqBefore = errorSequence
         // Backfill any LOCAL_ONLY rows not yet in sync_outbox before draining
         syncEnqueuer.enqueueAllLocalOnlyRows()
         drainOutbox()
         pullDeltas()
-        if (_lastSyncError.value == null) {
-            tokenStore?.setLastSyncTimestamp(nowProvider())
-            true
+        val hadErrorThisRun = errorSequence != errorSeqBefore
+        if (!hadErrorThisRun) {
+            // Both outbox drain (or empty outbox) and delta pull succeeded cleanly.
+            // Clear any stale retryable error (e.g. previous transient NETWORK blip) so UI reflects Synced.
+            if (_lastSyncError.value != null && _lastSyncError.value !is SyncError.Conflict) {
+                clearSyncError()
+            }
+            if (_lastSyncError.value == null) {
+                tokenStore?.setLastSyncTimestamp(nowProvider())
+                true
+            } else {
+                false
+            }
         } else {
             false
         }

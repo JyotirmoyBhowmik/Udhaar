@@ -62,10 +62,11 @@ class SyncWorker @AssistedInject constructor(
 
         SafeLogger.i("SyncWorker", "Starting background sync work for user: ${store.getUserId()}")
         return try {
-            runCatching { SyncTriggerManager.syncUserProfileBlocking(appContext) }
-            val success = syncRepository.sync()
+            val success = SyncTriggerManager.runSerializedWorkerSync(appContext, syncRepository)
             SafeLogger.i("SyncWorker", "Sync work finished (success=$success)")
             if (success) Result.success() else Result.retry()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             SafeLogger.e("SyncWorker", "Sync worker encountered an error, scheduling retry", t)
             Result.retry()
@@ -88,7 +89,7 @@ class SyncWorker @AssistedInject constructor(
 
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     IMMEDIATE_SYNC_WORK_NAME,
-                    ExistingWorkPolicy.REPLACE,
+                    ExistingWorkPolicy.KEEP,
                     request
                 )
             }
