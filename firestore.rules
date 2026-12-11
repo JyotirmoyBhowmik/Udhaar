@@ -88,14 +88,44 @@ service cloud.firestore {
         || (d[k] is string && d[k].toUtf8().size() <= maxBytes);
     }
 
+    function strB(v, maxBytes) {
+      let sz = v is string ? v.toUtf8().size() : 999999;
+      return sz <= maxBytes ? sz : 999999;
+    }
+
+    function idB(v) {
+      let sz = v is string ? v.toUtf8().size() : 999999;
+      return sz <= 128 ? sz : 999999;
+    }
+
+    function reqStrB(v, minBytes, maxBytes) {
+      let sz = v is string ? v.toUtf8().size() : -1;
+      return (sz >= minBytes && sz <= maxBytes) ? sz : 999999;
+    }
+
+    function okPaise(v) {
+      return v is int && v >= 0 && v <= 100000000000;
+    }
+
+    function okTs(v) {
+      return v == null || (v is int && v >= 0 && v <= 4102444800000);
+    }
+
+    function okInt(v, minVal, maxVal) {
+      return v is int && v >= minVal && v <= maxVal;
+    }
+
+    function okNullInt(v, minVal, maxVal) {
+      return v == null || (v is int && v >= minVal && v <= maxVal);
+    }
+
+    function okNum(v, minVal, maxVal) {
+      return (v is int || v is float) && v >= minVal && v <= maxVal;
+    }
+
     function optInt(d, k, minVal, maxVal) {
       return !(k in d)
         || (d[k] is int && d[k] >= minVal && d[k] <= maxVal);
-    }
-
-    function optNumber(d, k, minVal, maxVal) {
-      return !(k in d)
-        || ((d[k] is int || d[k] is float) && d[k] >= minVal && d[k] <= maxVal);
     }
 
     function optNullableInt(d, k, minVal, maxVal) {
@@ -123,22 +153,20 @@ service cloud.firestore {
 
     // -------------------------------------------------------------------------
     // Collection Schema Validators (Allow-List + Types + Lengths + Byte Budget)
+    // Single-lookup d.get() + 1-arg helpers keep expression count well under
+    // Firestore's 1,000-expression runtime evaluation limit on full v2 docs.
     // -------------------------------------------------------------------------
     function validUser(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'uid')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'email')
-        + strBytes(d, 'displayName')
-        + strBytes(d, 'photoUrl')
-        + strBytes(d, 'phoneNumber')
-        + strBytes(d, 'contactPhone')
-        + strBytes(d, 'upiId')
-        + strBytes(d, 'preferredLocale')
-        + strBytes(d, 'currency')
-        + strBytes(d, 'defaultCurrency')
-        + strBytes(d, 'deviceId');
+        + strB(d.get('email', ''), 254)
+        + strB(d.get('displayName', ''), 512)
+        + strB(d.get('photoUrl', ''), 1024)
+        + strB(d.get('phoneNumber', ''), 32)
+        + strB(d.get('contactPhone', ''), 32)
+        + idB(d.get('upiId', ''))
+        + strB(d.get('preferredLocale', ''), 16)
+        + idB(d.get('deviceId', ''));
       return d.keys().hasOnly([
           'uid', 'ownerUid', 'email', 'displayName', 'photoUrl',
           'phoneNumber', 'contactPhone', 'phoneVerified', 'upiId', 'preferredLocale',
@@ -146,54 +174,35 @@ service cloud.firestore {
           'createdAtMs', 'updatedAtMs', 'cloudSyncEnabled', 'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'email', 254)
-        && optStr(d, 'displayName', 512)
-        && optStr(d, 'photoUrl', 1024)
-        && optStr(d, 'phoneNumber', 32)
-        && optStr(d, 'contactPhone', 32)
-        && (!('phoneVerified' in d) || d.phoneVerified == false)
-        && optStr(d, 'upiId', 128)
-        && optStr(d, 'preferredLocale', 16)
-        && (!('currency' in d) || d.currency in ['INR', 'NPR'])
-        && (!('defaultCurrency' in d) || d.defaultCurrency in ['INR', 'NPR'])
-        && optStr(d, 'deviceId', 128)
-        && optBool(d, 'cloudSyncEnabled')
-        && optInt(d, 'schemaVersion', 1, 10)
-        && optInt(d, 'createdAtMs', 1, 4102444800000)
-        && ('updatedAtMs' in d) && d.updatedAtMs is int && d.updatedAtMs > 0 && d.updatedAtMs <= 4102444800000
+        && d.get('uid', uid) == uid
+        && d.get('phoneVerified', false) == false
+        && d.get('currency', 'INR') in ['INR', 'NPR']
+        && d.get('defaultCurrency', 'INR') in ['INR', 'NPR']
+        && d.get('cloudSyncEnabled', false) is bool
+        && okInt(d.get('schemaVersion', 1), 1, 10)
+        && okInt(d.get('createdAtMs', 0), 0, 4102444800000)
+        && ('updatedAtMs' in d) && okInt(d.updatedAtMs, 1, 4102444800000)
         && withinSize(estBytes, 1536);
     }
 
     function validRecord(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'id')
-        + strBytes(d, 'recordId')
-        + strBytes(d, 'syncId')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'uid')
-        + strBytes(d, 'partyId')
-        + strBytes(d, 'partySyncId')
-        + strBytes(d, 'partyName')
-        + strBytes(d, 'phoneNumber')
-        + strBytes(d, 'lenderName')
-        + strBytes(d, 'borrowerName')
-        + strBytes(d, 'currency')
-        + strBytes(d, 'direction')
-        + strBytes(d, 'transactionType')
-        + strBytes(d, 'paymentMode')
-        + strBytes(d, 'interestType')
-        + strBytes(d, 'interestRatePeriod')
-        + strBytes(d, 'compoundFrequency')
-        + strBytes(d, 'status')
-        + strBytes(d, 'verificationStatus')
-        + strBytes(d, 'remoteId')
-        + strBytes(d, 'contentHash')
-        + strBytes(d, 'note')
-        + strBytes(d, 'notes')
-        + strBytes(d, 'hlc')
-        + strBytes(d, 'deviceId');
+        + idB(d.get('id', ''))
+        + idB(d.get('recordId', ''))
+        + idB(d.get('syncId', ''))
+        + idB(d.get('partyId', ''))
+        + idB(d.get('partySyncId', ''))
+        + strB(d.get('partyName', ''), 200)
+        + strB(d.get('phoneNumber', ''), 32)
+        + strB(d.get('lenderName', ''), 120)
+        + strB(d.get('borrowerName', ''), 120)
+        + idB(d.get('remoteId', ''))
+        + idB(d.get('contentHash', ''))
+        + strB(d.get('note', ''), 1000)
+        + strB(d.get('notes', ''), 1000)
+        + idB(d.get('hlc', ''))
+        + idB(d.get('deviceId', ''));
       return d.keys().hasOnly([
           'id', 'recordId', 'syncId', 'ownerUid', 'uid', 'partyId', 'partySyncId',
           'partyName', 'phoneNumber', 'lenderName', 'borrowerName',
@@ -208,77 +217,59 @@ service cloud.firestore {
           'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'id', 128)
-        && optStr(d, 'recordId', 128)
-        && optStr(d, 'syncId', 128)
-        && optStr(d, 'partyId', 128)
-        && optStr(d, 'partySyncId', 128)
-        && optStr(d, 'partyName', 200)
-        && optStr(d, 'phoneNumber', 32)
-        && optStr(d, 'lenderName', 120)
-        && optStr(d, 'borrowerName', 120)
-        && optInt(d, 'principalAmountPaise', 0, 100000000000)
-        && optInt(d, 'amountPaise', 0, 100000000000)
-        && optInt(d, 'amountPaidPaise', 0, 100000000000)
-        && optInt(d, 'remainingAmountPaise', 0, 100000000000)
-        && optInt(d, 'interestAmountPaise', 0, 100000000000)
-        && (!('currency' in d) || d.currency in ['INR', 'NPR'])
-        && (!('direction' in d) || d.direction in ['GIVEN', 'TAKEN'])
-        && (!('transactionType' in d) || d.transactionType in ['GIVEN', 'TAKEN'])
-        && (!('paymentMode' in d) || d.paymentMode in ['CASH', 'ONLINE', 'UPI', 'PARTY_ACCOUNT', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'])
-        && optBool(d, 'isInterestEnabled')
-        && (!('interestType' in d) || d.interestType in ['NONE', 'SIMPLE', 'COMPOUND'])
-        && optNumber(d, 'interestRate', 0, 1000)
-        && (!('interestRatePeriod' in d) || d.interestRatePeriod in ['PER_MONTH', 'PER_ANNUM', 'PER_YEAR'])
-        && (!('compoundFrequency' in d) || d.compoundFrequency in ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'])
-        && (!('status' in d) || d.status in ['PENDING', 'ACTIVE', 'PARTIALLY_PAID', 'SETTLED', 'DISPUTED', 'OVERDUE', 'DELETED'])
-        && (!('verificationStatus' in d) || d.verificationStatus in ['LOCAL_ONLY', 'UNVERIFIED', 'PENDING', 'CONFIRMED', 'DISPUTED', 'EDITED_AFTER_CONFIRM', 'SETTLED', 'CANCELLED'])
-        && optStr(d, 'remoteId', 128)
-        && optStr(d, 'contentHash', 128)
-        && optStr(d, 'note', 1000)
-        && optStr(d, 'notes', 1000)
-        && optNullableInt(d, 'dueDateMs', -1, 4102444800000)
-        && optNullableInt(d, 'startDateMs', 0, 4102444800000)
-        && optNullableInt(d, 'settledAtMs', 0, 4102444800000)
-        && optNullableInt(d, 'deletedAtMs', 0, 4102444800000)
-        && optBool(d, 'isSettled')
-        && optBool(d, 'isDeleted')
-        && optBool(d, 'deleted')
-        && optStr(d, 'hlc', 128)
-        && optStr(d, 'deviceId', 128)
-        && optInt(d, 'clientRev', 0, 1000000000)
-        && optInt(d, 'schemaVersion', 1, 10)
-        && optInt(d, 'createdAtMs', 0, 4102444800000)
-        && ('updatedAtMs' in d) && d.updatedAtMs is int && d.updatedAtMs > 0 && d.updatedAtMs <= 4102444800000
+        && d.get('uid', uid) == uid
+        && okPaise(d.get('principalAmountPaise', 0))
+        && okPaise(d.get('amountPaise', 0))
+        && okPaise(d.get('amountPaidPaise', 0))
+        && okPaise(d.get('remainingAmountPaise', 0))
+        && okPaise(d.get('interestAmountPaise', 0))
+        && d.get('currency', 'INR') in ['INR', 'NPR']
+        && d.get('direction', 'GIVEN') in ['GIVEN', 'TAKEN']
+        && d.get('transactionType', 'GIVEN') in ['GIVEN', 'TAKEN']
+        && d.get('paymentMode', 'OTHER') in ['CASH', 'ONLINE', 'UPI', 'PARTY_ACCOUNT', 'BANK_TRANSFER', 'CHEQUE', 'OTHER']
+        && d.get('isInterestEnabled', false) is bool
+        && d.get('interestType', 'NONE') in ['NONE', 'SIMPLE', 'COMPOUND']
+        && okNum(d.get('interestRate', 0), 0, 1000)
+        && d.get('interestRatePeriod', 'PER_ANNUM') in ['PER_MONTH', 'PER_ANNUM', 'PER_YEAR']
+        && d.get('compoundFrequency', 'YEARLY') in ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY']
+        && d.get('status', 'PENDING') in ['PENDING', 'ACTIVE', 'PARTIALLY_PAID', 'SETTLED', 'DISPUTED', 'OVERDUE', 'DELETED']
+        && d.get('verificationStatus', 'LOCAL_ONLY') in ['LOCAL_ONLY', 'UNVERIFIED', 'PENDING', 'CONFIRMED', 'DISPUTED', 'EDITED_AFTER_CONFIRM', 'SETTLED', 'CANCELLED']
+        && okNullInt(d.get('dueDateMs', null), -1, 4102444800000)
+        && okTs(d.get('startDateMs', null))
+        && okTs(d.get('settledAtMs', null))
+        && okTs(d.get('deletedAtMs', null))
+        && d.get('isSettled', false) is bool
+        && d.get('isDeleted', false) is bool
+        && d.get('deleted', false) is bool
+        && okInt(d.get('clientRev', 0), 0, 1000000000)
+        && okInt(d.get('schemaVersion', 1), 1, 10)
+        && okInt(d.get('createdAtMs', 0), 0, 4102444800000)
+        && ('updatedAtMs' in d) && okInt(d.updatedAtMs, 1, 4102444800000)
         && withinSize(estBytes, 3072);
     }
 
     function validPerson(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'id')
-        + strBytes(d, 'personId')
-        + strBytes(d, 'syncId')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'uid')
-        + strBytes(d, 'name')
-        + strBytes(d, 'displayName')
-        + strBytes(d, 'phoneNumber')
-        + strBytes(d, 'contactPhone')
-        + strBytes(d, 'alternatePhoneNumber')
-        + strBytes(d, 'email')
-        + strBytes(d, 'upiId')
-        + strBytes(d, 'tagOrNotes')
-        + strBytes(d, 'note')
-        + strBytes(d, 'notes')
-        + strBytes(d, 'preferredCurrency')
-        + strBytes(d, 'language')
-        + strBytes(d, 'preferredLanguage')
-        + strBytes(d, 'quietHoursOverride')
-        + strBytes(d, 'linkedUserId')
-        + strBytes(d, 'hlc')
-        + strBytes(d, 'deviceId');
+        + idB(d.get('id', ''))
+        + idB(d.get('personId', ''))
+        + idB(d.get('syncId', ''))
+        + reqStrB(d.get('name', null), 1, 120)
+        + strB(d.get('displayName', ''), 120)
+        + strB(d.get('phoneNumber', ''), 32)
+        + strB(d.get('contactPhone', ''), 32)
+        + strB(d.get('alternatePhoneNumber', ''), 32)
+        + strB(d.get('email', ''), 254)
+        + idB(d.get('upiId', ''))
+        + strB(d.get('tagOrNotes', ''), 250)
+        + strB(d.get('note', ''), 500)
+        + strB(d.get('notes', ''), 500)
+        + strB(d.get('language', ''), 16)
+        + strB(d.get('preferredLanguage', ''), 16)
+        + idB(d.get('linkedUserId', ''))
+        + idB(d.get('hlc', ''))
+        + idB(d.get('deviceId', ''));
+      let qho = d.get('quietHoursOverride', false);
       return d.keys().hasOnly([
           'id', 'personId', 'syncId', 'ownerUid', 'uid', 'name', 'displayName',
           'phoneNumber', 'contactPhone', 'alternatePhoneNumber', 'email', 'upiId',
@@ -288,62 +279,40 @@ service cloud.firestore {
           'rev', 'clientRev', 'createdAtMs', 'updatedAtMs', 'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'id', 128)
-        && optStr(d, 'personId', 128)
-        && optStr(d, 'syncId', 128)
-        && reqStr(d, 'name', 1, 120)
-        && optStr(d, 'displayName', 120)
-        && optStr(d, 'phoneNumber', 32)
-        && optStr(d, 'contactPhone', 32)
-        && optStr(d, 'alternatePhoneNumber', 32)
-        && optStr(d, 'email', 254)
-        && optStr(d, 'upiId', 128)
-        && optStr(d, 'tagOrNotes', 250)
-        && optStr(d, 'note', 500)
-        && optStr(d, 'notes', 500)
-        && (!('preferredCurrency' in d) || d.preferredCurrency in ['INR', 'NPR'])
-        && optStr(d, 'language', 16)
-        && optStr(d, 'preferredLanguage', 16)
-        && optStr(d, 'linkedUserId', 128)
-        && optBool(d, 'isFavorite')
-        && (!('quietHoursOverride' in d) || d.quietHoursOverride is bool || (d.quietHoursOverride is string && d.quietHoursOverride in ['DEFAULT', 'ALLOW', 'MUTE', 'ON', 'OFF']))
-        && optNullableInt(d, 'lastInteractionMs', 0, 4102444800000)
-        && optBool(d, 'isArchived')
-        && optBool(d, 'isDeleted')
-        && optNullableInt(d, 'deletedAtMs', 0, 4102444800000)
-        && optStr(d, 'hlc', 128)
-        && optStr(d, 'deviceId', 128)
-        && optInt(d, 'clientRev', 0, 1000000000)
-        && optInt(d, 'schemaVersion', 1, 10)
-        && optInt(d, 'createdAtMs', 0, 4102444800000)
-        && ('updatedAtMs' in d) && d.updatedAtMs is int && d.updatedAtMs > 0 && d.updatedAtMs <= 4102444800000
+        && d.get('uid', uid) == uid
+        && d.get('preferredCurrency', 'INR') in ['INR', 'NPR']
+        && d.get('isFavorite', false) is bool
+        && (qho is bool || qho in ['DEFAULT', 'ALLOW', 'MUTE', 'ON', 'OFF'])
+        && okTs(d.get('lastInteractionMs', null))
+        && d.get('isArchived', false) is bool
+        && d.get('isDeleted', false) is bool
+        && okTs(d.get('deletedAtMs', null))
+        && okInt(d.get('clientRev', 0), 0, 1000000000)
+        && okInt(d.get('schemaVersion', 1), 1, 10)
+        && okInt(d.get('createdAtMs', 0), 0, 4102444800000)
+        && ('updatedAtMs' in d) && okInt(d.updatedAtMs, 1, 4102444800000)
         && withinSize(estBytes, 2560);
     }
 
     function validEvent(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'id')
-        + strBytes(d, 'eventId')
-        + strBytes(d, 'paymentId')
-        + strBytes(d, 'syncId')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'uid')
-        + strBytes(d, 'recordId')
-        + strBytes(d, 'recordSyncId')
-        + strBytes(d, 'transactionSyncId')
-        + strBytes(d, 'remotePaymentId')
-        + strBytes(d, 'eventType')
-        + strBytes(d, 'paymentMode')
-        + strBytes(d, 'referenceNumber')
-        + strBytes(d, 'recordedByUserId')
-        + strBytes(d, 'recordedByName')
-        + strBytes(d, 'acknowledgedBy')
-        + strBytes(d, 'note')
-        + strBytes(d, 'notes')
-        + strBytes(d, 'hlc')
-        + strBytes(d, 'deviceId');
+        + idB(d.get('id', ''))
+        + idB(d.get('eventId', ''))
+        + idB(d.get('paymentId', ''))
+        + idB(d.get('syncId', ''))
+        + idB(d.get('recordId', ''))
+        + idB(d.get('recordSyncId', ''))
+        + idB(d.get('transactionSyncId', ''))
+        + idB(d.get('remotePaymentId', ''))
+        + strB(d.get('referenceNumber', ''), 64)
+        + idB(d.get('recordedByUserId', ''))
+        + strB(d.get('recordedByName', ''), 120)
+        + strB(d.get('acknowledgedBy', ''), 120)
+        + strB(d.get('note', ''), 500)
+        + strB(d.get('notes', ''), 500)
+        + idB(d.get('hlc', ''))
+        + idB(d.get('deviceId', ''));
       return d.keys().hasOnly([
           'id', 'eventId', 'paymentId', 'syncId', 'ownerUid', 'uid',
           'recordId', 'recordSyncId', 'transactionSyncId', 'remotePaymentId', 'eventType',
@@ -353,66 +322,45 @@ service cloud.firestore {
           'isDeleted', 'deletedAtMs', 'hlc', 'deviceId', 'rev', 'clientRev', 'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'id', 128)
-        && optStr(d, 'eventId', 128)
-        && optStr(d, 'paymentId', 128)
-        && optStr(d, 'syncId', 128)
-        && optStr(d, 'recordId', 128)
-        && optStr(d, 'recordSyncId', 128)
-        && optStr(d, 'transactionSyncId', 128)
-        && optStr(d, 'remotePaymentId', 128)
+        && d.get('uid', uid) == uid
         && ('eventType' in d) && d.eventType in [
           'PAYMENT', 'PAYMENT_DELETED', 'CONFIRM', 'DISPUTE', 'PROPOSE_DATE',
           'NOTE', 'SETTLEMENT', 'ADJUSTMENT', 'LINK_CREATED', 'LINK_REVOKED'
         ]
-        && optInt(d, 'amountPaise', 0, 100000000000)
-        && (!('paymentMode' in d) || d.paymentMode in ['CASH', 'ONLINE', 'UPI', 'PARTY_ACCOUNT', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'])
-        && optStr(d, 'referenceNumber', 64)
-        && optStr(d, 'recordedByUserId', 128)
-        && optStr(d, 'recordedByName', 120)
-        && optBool(d, 'isAcknowledged')
-        && optStr(d, 'acknowledgedBy', 120)
-        && optNullableInt(d, 'acknowledgedAtMs', 0, 4102444800000)
-        && optStr(d, 'note', 500)
-        && optStr(d, 'notes', 500)
-        && optInt(d, 'timestampMs', 0, 4102444800000)
-        && optInt(d, 'paidAtMs', 0, 4102444800000)
-        && ('createdAtMs' in d) && d.createdAtMs is int && d.createdAtMs >= 0 && d.createdAtMs <= 4102444800000
-        && optInt(d, 'updatedAtMs', 0, 4102444800000)
-        && optBool(d, 'isDeleted')
-        && optNullableInt(d, 'deletedAtMs', 0, 4102444800000)
-        && optStr(d, 'hlc', 128)
-        && optStr(d, 'deviceId', 128)
-        && (!('rev' in d) || (d.rev is int && d.rev == 1))
-        && optInt(d, 'clientRev', 0, 1000000000)
-        && optInt(d, 'schemaVersion', 1, 10)
+        && okPaise(d.get('amountPaise', 0))
+        && d.get('paymentMode', 'OTHER') in ['CASH', 'ONLINE', 'UPI', 'PARTY_ACCOUNT', 'BANK_TRANSFER', 'CHEQUE', 'OTHER']
+        && d.get('isAcknowledged', false) is bool
+        && okTs(d.get('acknowledgedAtMs', null))
+        && okInt(d.get('timestampMs', 0), 0, 4102444800000)
+        && okInt(d.get('paidAtMs', 0), 0, 4102444800000)
+        && ('createdAtMs' in d) && okInt(d.createdAtMs, 0, 4102444800000)
+        && okInt(d.get('updatedAtMs', 0), 0, 4102444800000)
+        && d.get('isDeleted', false) is bool
+        && okTs(d.get('deletedAtMs', null))
+        && d.get('rev', 1) == 1
+        && okInt(d.get('clientRev', 0), 0, 1000000000)
+        && okInt(d.get('schemaVersion', 1), 1, 10)
         && withinSize(estBytes, 2560);
     }
 
     function validPlan(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'id')
-        + strBytes(d, 'planId')
-        + strBytes(d, 'remotePlanId')
-        + strBytes(d, 'syncId')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'uid')
-        + strBytes(d, 'recordId')
-        + strBytes(d, 'recordSyncId')
-        + strBytes(d, 'transactionSyncId')
-        + strBytes(d, 'frequency')
-        + strBytes(d, 'interestMode')
-        + strBytes(d, 'status')
-        + strBytes(d, 'installmentsJson')
-        + strBytes(d, 'proposedScheduleJson')
-        + strBytes(d, 'proposedInstallmentsJson')
-        + strBytes(d, 'scheduleProposalStatus')
-        + strBytes(d, 'note')
-        + strBytes(d, 'notes')
-        + strBytes(d, 'hlc')
-        + strBytes(d, 'deviceId');
+        + idB(d.get('id', ''))
+        + idB(d.get('planId', ''))
+        + idB(d.get('remotePlanId', ''))
+        + idB(d.get('syncId', ''))
+        + idB(d.get('recordId', ''))
+        + idB(d.get('recordSyncId', ''))
+        + idB(d.get('transactionSyncId', ''))
+        + strB(d.get('installmentsJson', ''), 8000)
+        + strB(d.get('proposedScheduleJson', ''), 8000)
+        + strB(d.get('proposedInstallmentsJson', ''), 8000)
+        + strB(d.get('scheduleProposalStatus', ''), 32)
+        + strB(d.get('note', ''), 500)
+        + strB(d.get('notes', ''), 500)
+        + idB(d.get('hlc', ''))
+        + idB(d.get('deviceId', ''));
       return d.keys().hasOnly([
           'id', 'planId', 'remotePlanId', 'syncId', 'ownerUid', 'uid', 'recordId', 'recordSyncId', 'transactionSyncId',
           'frequency', 'installmentCount', 'installmentAmountPaise', 'totalAmountPaise', 'totalAmountDuePaise',
@@ -422,58 +370,40 @@ service cloud.firestore {
           'createdAtMs', 'updatedAtMs', 'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'id', 128)
-        && optStr(d, 'planId', 128)
-        && optStr(d, 'remotePlanId', 128)
-        && optStr(d, 'syncId', 128)
-        && optStr(d, 'recordId', 128)
-        && optStr(d, 'recordSyncId', 128)
-        && optStr(d, 'transactionSyncId', 128)
+        && d.get('uid', uid) == uid
         && ('frequency' in d) && d.frequency in ['DAILY', 'WEEKLY', 'EVERY_2_WEEKS', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY', 'CUSTOM']
-        && optInt(d, 'installmentCount', 1, 360)
-        && optInt(d, 'installmentAmountPaise', 0, 100000000000)
-        && optInt(d, 'totalAmountPaise', 0, 100000000000)
-        && optInt(d, 'totalAmountDuePaise', 0, 100000000000)
-        && (!('interestMode' in d) || d.interestMode in ['NONE', 'INCLUDED', 'FLAT'])
-        && optNumber(d, 'flatInterestRate', 0, 1000)
-        && optNullableInt(d, 'startDateMs', 0, 4102444800000)
-        && optNullableInt(d, 'nextDueDateMs', 0, 4102444800000)
-        && optBool(d, 'isActive')
-        && (!('status' in d) || d.status in ['ACTIVE', 'PAUSED', 'COMPLETED', 'SETTLED', 'CANCELLED', 'DEFAULTED'])
-        && optStr(d, 'installmentsJson', 8000)
-        && optStr(d, 'proposedScheduleJson', 8000)
-        && optStr(d, 'proposedInstallmentsJson', 8000)
-        && optStr(d, 'scheduleProposalStatus', 32)
-        && optStr(d, 'note', 500)
-        && optStr(d, 'notes', 500)
-        && optBool(d, 'isDeleted')
-        && optNullableInt(d, 'deletedAtMs', 0, 4102444800000)
-        && optStr(d, 'hlc', 128)
-        && optStr(d, 'deviceId', 128)
-        && optInt(d, 'clientRev', 0, 1000000000)
-        && optInt(d, 'schemaVersion', 1, 10)
-        && optInt(d, 'createdAtMs', 0, 4102444800000)
-        && ('updatedAtMs' in d) && d.updatedAtMs is int && d.updatedAtMs > 0 && d.updatedAtMs <= 4102444800000
+        && okInt(d.get('installmentCount', 1), 1, 360)
+        && okPaise(d.get('installmentAmountPaise', 0))
+        && okPaise(d.get('totalAmountPaise', 0))
+        && okPaise(d.get('totalAmountDuePaise', 0))
+        && d.get('interestMode', 'NONE') in ['NONE', 'INCLUDED', 'FLAT']
+        && okNum(d.get('flatInterestRate', 0), 0, 1000)
+        && okTs(d.get('startDateMs', null))
+        && okTs(d.get('nextDueDateMs', null))
+        && d.get('isActive', false) is bool
+        && d.get('status', 'ACTIVE') in ['ACTIVE', 'PAUSED', 'COMPLETED', 'SETTLED', 'CANCELLED', 'DEFAULTED']
+        && d.get('isDeleted', false) is bool
+        && okTs(d.get('deletedAtMs', null))
+        && okInt(d.get('clientRev', 0), 0, 1000000000)
+        && okInt(d.get('schemaVersion', 1), 1, 10)
+        && okInt(d.get('createdAtMs', 0), 0, 4102444800000)
+        && ('updatedAtMs' in d) && okInt(d.updatedAtMs, 1, 4102444800000)
         && withinSize(estBytes, 16384);
     }
 
     function validAttachment(uid) {
       let d = request.resource.data;
       let estBytes = d.keys().size() * 16
-        + strBytes(d, 'id')
-        + strBytes(d, 'attachmentId')
-        + strBytes(d, 'syncId')
-        + strBytes(d, 'ownerUid')
-        + strBytes(d, 'uid')
-        + strBytes(d, 'recordId')
-        + strBytes(d, 'recordSyncId')
-        + strBytes(d, 'filename')
-        + strBytes(d, 'mimeType')
-        + strBytes(d, 'sha256')
-        + strBytes(d, 'storageRef')
-        + strBytes(d, 'localPath')
-        + strBytes(d, 'note');
+        + idB(d.get('id', ''))
+        + idB(d.get('attachmentId', ''))
+        + idB(d.get('syncId', ''))
+        + idB(d.get('recordId', ''))
+        + idB(d.get('recordSyncId', ''))
+        + reqStrB(d.get('filename', null), 1, 255)
+        + strB(d.get('sha256', ''), 64)
+        + strB(d.get('storageRef', ''), 256)
+        + strB(d.get('localPath', ''), 256)
+        + strB(d.get('note', ''), 500);
       return d.keys().hasOnly([
           'id', 'attachmentId', 'syncId', 'ownerUid', 'uid', 'recordId', 'recordSyncId',
           'filename', 'mimeType', 'sizeBytes', 'sha256', 'storageRef', 'localPath',
@@ -481,24 +411,14 @@ service cloud.firestore {
           'schemaVersion'
         ])
         && d.ownerUid == uid
-        && (!('uid' in d) || d.uid == uid)
-        && optStr(d, 'id', 128)
-        && optStr(d, 'attachmentId', 128)
-        && optStr(d, 'syncId', 128)
-        && optStr(d, 'recordId', 128)
-        && optStr(d, 'recordSyncId', 128)
-        && reqStr(d, 'filename', 1, 255)
+        && d.get('uid', uid) == uid
         && ('mimeType' in d) && d.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
-        && ('sizeBytes' in d) && d.sizeBytes is int && d.sizeBytes >= 0 && d.sizeBytes <= 10485760
-        && optStr(d, 'sha256', 64)
-        && optStr(d, 'storageRef', 256)
-        && optStr(d, 'localPath', 256)
-        && optStr(d, 'note', 500)
-        && optBool(d, 'isDeleted')
-        && optNullableInt(d, 'deletedAtMs', 0, 4102444800000)
-        && optInt(d, 'schemaVersion', 1, 10)
-        && optInt(d, 'createdAtMs', 1, 4102444800000)
-        && ('updatedAtMs' in d) && d.updatedAtMs is int && d.updatedAtMs > 0 && d.updatedAtMs <= 4102444800000
+        && ('sizeBytes' in d) && okInt(d.sizeBytes, 0, 10485760)
+        && d.get('isDeleted', false) is bool
+        && okTs(d.get('deletedAtMs', null))
+        && okInt(d.get('schemaVersion', 1), 1, 10)
+        && okInt(d.get('createdAtMs', 1), 1, 4102444800000)
+        && ('updatedAtMs' in d) && okInt(d.updatedAtMs, 1, 4102444800000)
         && withinSize(estBytes, 1536);
     }
 
@@ -547,7 +467,7 @@ service cloud.firestore {
       allow update: if isVerifiedOwner(uid)
         && validUser(uid)
         && validRevOnUpdate(request.resource.data)
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+        && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
 
       match /records/{recordId} {
         allow read, delete: if isVerifiedOwner(uid);
@@ -557,7 +477,7 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(uid)
           && validRecord(uid)
           && validRevOnUpdate(request.resource.data)
-          && request.resource.data.ownerUid == resource.data.ownerUid;
+          && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
       }
 
       match /people/{personId} {
@@ -568,7 +488,7 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(uid)
           && validPerson(uid)
           && validRevOnUpdate(request.resource.data)
-          && request.resource.data.ownerUid == resource.data.ownerUid;
+          && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
       }
 
       match /events/{eventId} {
@@ -586,7 +506,7 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(uid)
           && validPlan(uid)
           && validRevOnUpdate(request.resource.data)
-          && request.resource.data.ownerUid == resource.data.ownerUid;
+          && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
       }
 
       match /attachments/{attachmentId} {
@@ -597,7 +517,7 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(uid)
           && validAttachment(uid)
           && validRevOnUpdate(request.resource.data)
-          && request.resource.data.ownerUid == resource.data.ownerUid;
+          && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
       }
 
       match /meta/syncSignal {
@@ -608,7 +528,7 @@ service cloud.firestore {
         allow update: if isVerifiedOwner(uid)
           && validSyncSignal(uid)
           && validRevOnUpdate(request.resource.data)
-          && request.resource.data.ownerUid == resource.data.ownerUid;
+          && (!('ownerUid' in resource.data) || request.resource.data.ownerUid == resource.data.ownerUid);
       }
 
       match /blocked_users/{targetUid} {

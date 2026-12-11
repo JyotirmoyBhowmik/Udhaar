@@ -85,6 +85,38 @@ class FirestoreSyncTransport(
             "createdAtMs", "updatedAtMs", "schemaVersion"
         )
 
+        private const val MAX_AMOUNT_PAISE = 100_000_000_000L
+        private const val MAX_TIMESTAMP_MS = 4_102_444_800_000L
+        private const val MAX_CLIENT_REV = 1_000_000_000L
+
+        private val ALLOWED_CURRENCIES = setOf("INR", "NPR")
+        private val ALLOWED_DIRECTIONS = setOf("GIVEN", "TAKEN")
+        private val ALLOWED_PAYMENT_MODES = setOf(
+            "CASH", "ONLINE", "UPI", "PARTY_ACCOUNT", "BANK_TRANSFER", "CHEQUE", "OTHER"
+        )
+        private val ALLOWED_INTEREST_TYPES = setOf("NONE", "SIMPLE", "COMPOUND")
+        private val ALLOWED_RATE_PERIODS = setOf("PER_MONTH", "PER_ANNUM", "PER_YEAR")
+        private val ALLOWED_COMPOUND_FREQUENCIES = setOf("MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY")
+        private val ALLOWED_RECORD_STATUSES = setOf(
+            "PENDING", "ACTIVE", "PARTIALLY_PAID", "SETTLED", "DISPUTED", "OVERDUE", "DELETED"
+        )
+        private val ALLOWED_VERIFICATION_STATUSES = setOf(
+            "LOCAL_ONLY", "UNVERIFIED", "PENDING", "CONFIRMED", "DISPUTED",
+            "EDITED_AFTER_CONFIRM", "SETTLED", "CANCELLED"
+        )
+        private val ALLOWED_QUIET_HOURS_OVERRIDES = setOf("DEFAULT", "ALLOW", "MUTE", "ON", "OFF")
+        private val ALLOWED_EVENT_TYPES = setOf(
+            "PAYMENT", "PAYMENT_DELETED", "CONFIRM", "DISPUTE", "PROPOSE_DATE",
+            "NOTE", "SETTLEMENT", "ADJUSTMENT", "LINK_CREATED", "LINK_REVOKED"
+        )
+        private val ALLOWED_PLAN_FREQUENCIES = setOf(
+            "DAILY", "WEEKLY", "EVERY_2_WEEKS", "BIWEEKLY", "MONTHLY", "QUARTERLY", "CUSTOM"
+        )
+        private val ALLOWED_PLAN_INTEREST_MODES = setOf("NONE", "INCLUDED", "FLAT")
+        private val ALLOWED_PLAN_STATUSES = setOf(
+            "ACTIVE", "PAUSED", "COMPLETED", "SETTLED", "CANCELLED", "DEFAULTED"
+        )
+
         /**
          * Clamps a string to at most [maxBytes] UTF-8 bytes without splitting surrogate pairs
          * or multi-byte characters (critical for Hindi, Bengali, Assamese, Nepali scripts
@@ -225,9 +257,11 @@ class FirestoreSyncTransport(
     override suspend fun pushMutations(request: SyncPushRequest): SyncPushResponse = withContext(Dispatchers.IO) {
         val uid = reloadAndVerifyAuthUser(auth, tokenStore)
         val results = mutableListOf<SyncPushResultDto>()
+        var currentChange: SyncMutationDto? = null
 
         try {
             for (change in request.changes) {
+                currentChange = change
                 results.add(applySingleMutation(uid, change, request.deviceId))
             }
             SyncPushResponse(results = results)
@@ -235,7 +269,8 @@ class FirestoreSyncTransport(
             throw ce
         } catch (t: Throwable) {
             val syncError = mapThrowableToSyncError(t)
-            SafeLogger.w(TAG, "Sync push failed with ${syncError.code}: ${syncError.userMessage}")
+            val failedTarget = currentChange?.let { "${it.entity}:${it.syncId}" } ?: "unknown"
+            SafeLogger.w(TAG, "Sync push failed on $failedTarget with ${syncError.code}: ${t.message ?: syncError.userMessage}")
             throw SyncTransportException(syncError, t)
         }
     }
@@ -342,7 +377,36 @@ class FirestoreSyncTransport(
             clampStringField(fields, "remoteId", 128)
             clampStringField(fields, "contentHash", 128)
 
+            coerceLongField(fields, "principalAmountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "amountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "amountPaidPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "remainingAmountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "interestAmountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "dueDateMs", -1L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "startDateMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "settledAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "deletedAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "createdAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "clientRev", 0L, MAX_CLIENT_REV)
+            coerceDoubleField(fields, "interestRate", 0.0, 1000.0)
+
+            normalizeEnumField(fields, "currency", ALLOWED_CURRENCIES, "INR")
+            normalizeEnumField(fields, "direction", ALLOWED_DIRECTIONS, "GIVEN")
+            normalizeEnumField(fields, "transactionType", ALLOWED_DIRECTIONS, "GIVEN")
+            normalizeEnumField(fields, "paymentMode", ALLOWED_PAYMENT_MODES, "OTHER")
+            normalizeEnumField(fields, "interestType", ALLOWED_INTEREST_TYPES, "NONE")
+            normalizeEnumField(fields, "interestRatePeriod", ALLOWED_RATE_PERIODS, "PER_ANNUM")
+            normalizeEnumField(fields, "compoundFrequency", ALLOWED_COMPOUND_FREQUENCIES, "YEARLY")
+            normalizeEnumField(fields, "status", ALLOWED_RECORD_STATUSES, "PENDING")
+            normalizeEnumField(fields, "verificationStatus", ALLOWED_VERIFICATION_STATUSES, "LOCAL_ONLY")
+
+            coerceBoolField(fields, "isInterestEnabled")
+            coerceBoolField(fields, "isSettled")
+            coerceBoolField(fields, "isDeleted")
+            coerceBoolField(fields, "deleted")
+
             fields.keys.retainAll(ALLOWED_RECORD_KEYS)
+            enforceEstimatedByteBudget(fields, maxBytes = 3072, trimOrder = listOf("notes", "note", "partyName"))
             fields
         }
         return SyncPushResultDto(syncId = change.syncId, status = "ACCEPTED", serverRev = nextRev)
@@ -367,10 +431,10 @@ class FirestoreSyncTransport(
             fields["deviceId"] = clampUtf8Bytes(deviceId, 128)
             fields["updatedAtMs"] = now
             if (!snap.exists()) {
-                fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceAtLeast(0L)
+                fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceIn(0L, MAX_TIMESTAMP_MS)
             } else {
                 val existingCreatedAt = snap.getLong("createdAtMs")
-                if (existingCreatedAt != null && existingCreatedAt >= 0L) {
+                if (existingCreatedAt != null && existingCreatedAt in 0L..MAX_TIMESTAMP_MS) {
                     fields["createdAtMs"] = existingCreatedAt
                 }
             }
@@ -392,11 +456,28 @@ class FirestoreSyncTransport(
             clampStringField(fields, "language", 16)
             clampStringField(fields, "preferredLanguage", 16)
             clampStringField(fields, "linkedUserId", 128)
-            (fields["preferredCurrency"] as? String)?.let { cur ->
-                fields["preferredCurrency"] = if (cur.equals("NPR", ignoreCase = true)) "NPR" else "INR"
+            normalizeEnumField(fields, "preferredCurrency", ALLOWED_CURRENCIES, "INR")
+
+            coerceLongField(fields, "lastInteractionMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "deletedAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "createdAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "clientRev", 0L, MAX_CLIENT_REV)
+            coerceBoolField(fields, "isFavorite")
+            coerceBoolField(fields, "isArchived")
+            coerceBoolField(fields, "isDeleted")
+            if (fields.containsKey("quietHoursOverride")) {
+                val qho = fields["quietHoursOverride"]
+                when {
+                    qho is Boolean -> Unit
+                    qho is String && qho.trim().uppercase() in ALLOWED_QUIET_HOURS_OVERRIDES -> {
+                        fields["quietHoursOverride"] = qho.trim().uppercase()
+                    }
+                    else -> fields.remove("quietHoursOverride")
+                }
             }
 
             fields.keys.retainAll(ALLOWED_PERSON_KEYS)
+            enforceEstimatedByteBudget(fields, maxBytes = 2560, trimOrder = listOf("notes", "note", "tagOrNotes", "email"))
             fields
         }
         return SyncPushResultDto(syncId = change.syncId, status = "ACCEPTED", serverRev = nextRev)
@@ -428,6 +509,7 @@ class FirestoreSyncTransport(
         fields["hlc"] = clampUtf8Bytes(change.hlc, 128)
         fields["deviceId"] = clampUtf8Bytes(deviceId, 128)
         fields.putIfAbsent("eventType", "PAYMENT")
+        normalizeEnumField(fields, "eventType", ALLOWED_EVENT_TYPES, "PAYMENT")
         (fields["paymentMode"] as? String)?.let { rawMode ->
             fields["paymentMode"] = normalizeEventPaymentMode(rawMode)
         }
@@ -445,10 +527,19 @@ class FirestoreSyncTransport(
         clampStringField(fields, "note", 500)
         clampStringField(fields, "notes", 500)
         clampStringField(fields, "referenceNumber", 64)
+        coerceLongField(fields, "amountPaise", 0L, MAX_AMOUNT_PAISE)
+        coerceLongField(fields, "acknowledgedAtMs", 0L, MAX_TIMESTAMP_MS)
+        coerceLongField(fields, "timestampMs", 0L, MAX_TIMESTAMP_MS)
+        coerceLongField(fields, "paidAtMs", 0L, MAX_TIMESTAMP_MS)
+        coerceLongField(fields, "deletedAtMs", 0L, MAX_TIMESTAMP_MS)
+        coerceLongField(fields, "clientRev", 0L, MAX_CLIENT_REV)
+        coerceBoolField(fields, "isAcknowledged")
+        coerceBoolField(fields, "isDeleted")
         fields["rev"] = 1L
-        fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceAtLeast(0L)
+        fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceIn(0L, MAX_TIMESTAMP_MS)
         fields["updatedAtMs"] = now
         fields.keys.retainAll(ALLOWED_EVENT_KEYS)
+        enforceEstimatedByteBudget(fields, maxBytes = 2560, trimOrder = listOf("notes", "note"))
 
         try {
             docRef.set(fields).await()
@@ -490,10 +581,10 @@ class FirestoreSyncTransport(
             fields["deviceId"] = clampUtf8Bytes(deviceId, 128)
             fields["updatedAtMs"] = now
             if (!snap.exists()) {
-                fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceAtLeast(0L)
+                fields["createdAtMs"] = ((fields["createdAtMs"] as? Number)?.toLong() ?: now).coerceIn(0L, MAX_TIMESTAMP_MS)
             } else {
                 val existingCreatedAt = snap.getLong("createdAtMs")
-                if (existingCreatedAt != null && existingCreatedAt >= 0L) {
+                if (existingCreatedAt != null && existingCreatedAt in 0L..MAX_TIMESTAMP_MS) {
                     fields["createdAtMs"] = existingCreatedAt
                 }
             }
@@ -504,9 +595,6 @@ class FirestoreSyncTransport(
             clampStringField(fields, "recordId", 128)
             clampStringField(fields, "recordSyncId", 128)
             clampStringField(fields, "transactionSyncId", 128)
-            clampStringField(fields, "frequency", 32)
-            clampStringField(fields, "interestMode", 32)
-            clampStringField(fields, "status", 32)
             clampStringField(fields, "remotePlanId", 128)
             clampStringField(fields, "scheduleProposalStatus", 32)
             clampStringField(fields, "proposedScheduleJson", 8000)
@@ -515,7 +603,30 @@ class FirestoreSyncTransport(
             clampStringField(fields, "note", 500)
             clampStringField(fields, "notes", 500)
 
+            fields.putIfAbsent("frequency", "MONTHLY")
+            normalizeEnumField(fields, "frequency", ALLOWED_PLAN_FREQUENCIES, "MONTHLY")
+            normalizeEnumField(fields, "interestMode", ALLOWED_PLAN_INTEREST_MODES, "NONE")
+            normalizeEnumField(fields, "status", ALLOWED_PLAN_STATUSES, "ACTIVE")
+
+            coerceLongField(fields, "installmentCount", 1L, 360L)
+            coerceLongField(fields, "installmentAmountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "totalAmountPaise", 0L, MAX_AMOUNT_PAISE)
+            coerceLongField(fields, "totalAmountDuePaise", 0L, MAX_AMOUNT_PAISE)
+            coerceDoubleField(fields, "flatInterestRate", 0.0, 1000.0)
+            coerceLongField(fields, "startDateMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "nextDueDateMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "deletedAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "createdAtMs", 0L, MAX_TIMESTAMP_MS)
+            coerceLongField(fields, "clientRev", 0L, MAX_CLIENT_REV)
+            coerceBoolField(fields, "isActive")
+            coerceBoolField(fields, "isDeleted")
+
             fields.keys.retainAll(ALLOWED_PLAN_KEYS)
+            enforceEstimatedByteBudget(
+                fields,
+                maxBytes = 16384,
+                trimOrder = listOf("proposedInstallmentsJson", "proposedScheduleJson", "notes", "note", "installmentsJson")
+            )
             fields
         }
         return SyncPushResultDto(syncId = change.syncId, status = "ACCEPTED", serverRev = nextRev)
@@ -526,20 +637,107 @@ class FirestoreSyncTransport(
         else -> "OTHER"
     }
 
+    /**
+     * Copies non-null fields for Firestore writes.
+     * Explicit `null` / `JSONObject.NULL` values are omitted because `firestore.rules`
+     * optional helpers (`optStr`, `optInt`, `optNumber`, `optBool`) reject explicit `null` values.
+     */
     private fun sanitizeFirestoreMap(raw: Map<String, Any?>): MutableMap<String, Any?> {
         val map = mutableMapOf<String, Any?>()
         for ((k, v) in raw) {
-            if (v == org.json.JSONObject.NULL) {
-                map[k] = null
-            } else {
-                map[k] = v
-            }
+            if (v == null || v == org.json.JSONObject.NULL) continue
+            map[k] = v
         }
         return map
     }
 
     private fun clampStringField(fields: MutableMap<String, Any?>, key: String, maxBytes: Int) {
-        (fields[key] as? String)?.let { fields[key] = clampUtf8Bytes(it, maxBytes) }
+        if (!fields.containsKey(key)) return
+        val value = fields[key]
+        if (value is String) {
+            fields[key] = clampUtf8Bytes(value, maxBytes)
+        } else {
+            fields.remove(key)
+        }
+    }
+
+    private fun coerceLongField(fields: MutableMap<String, Any?>, key: String, minVal: Long, maxVal: Long) {
+        if (!fields.containsKey(key)) return
+        val value = fields[key]
+        if (value is Number) {
+            val d = value.toDouble()
+            if (d.isFinite()) {
+                fields[key] = value.toLong().coerceIn(minVal, maxVal)
+            } else {
+                fields.remove(key)
+            }
+        } else {
+            fields.remove(key)
+        }
+    }
+
+    private fun coerceDoubleField(fields: MutableMap<String, Any?>, key: String, minVal: Double, maxVal: Double) {
+        if (!fields.containsKey(key)) return
+        val value = fields[key]
+        if (value is Number) {
+            val d = value.toDouble()
+            fields[key] = if (d.isFinite()) d.coerceIn(minVal, maxVal) else minVal
+        } else {
+            fields.remove(key)
+        }
+    }
+
+    private fun coerceBoolField(fields: MutableMap<String, Any?>, key: String) {
+        if (!fields.containsKey(key)) return
+        if (fields[key] !is Boolean) {
+            fields.remove(key)
+        }
+    }
+
+    private fun normalizeEnumField(
+        fields: MutableMap<String, Any?>,
+        key: String,
+        allowed: Set<String>,
+        fallback: String
+    ) {
+        if (!fields.containsKey(key)) return
+        val raw = (fields[key] as? String)?.trim()?.uppercase()
+        fields[key] = if (raw != null && raw in allowed) raw else fallback
+    }
+
+    private fun estimateFirestoreBytes(fields: Map<String, Any?>): Int {
+        var total = fields.size * 16
+        for (v in fields.values) {
+            if (v is String) {
+                total += v.toByteArray(Charsets.UTF_8).size
+            }
+        }
+        return total
+    }
+
+    private fun enforceEstimatedByteBudget(
+        fields: MutableMap<String, Any?>,
+        maxBytes: Int,
+        trimOrder: List<String>
+    ) {
+        var est = estimateFirestoreBytes(fields)
+        if (est <= maxBytes) return
+        for (key in trimOrder) {
+            if (est <= maxBytes) break
+            val cur = fields[key] as? String ?: continue
+            val curBytes = cur.toByteArray(Charsets.UTF_8).size
+            val excess = est - maxBytes
+            val targetBytes = (curBytes - excess).coerceAtLeast(0)
+            if (targetBytes == 0) {
+                fields.remove(key)
+                est -= (curBytes + 16)
+            } else {
+                val trimmed = clampUtf8Bytes(cur, targetBytes)
+                val newBytes = trimmed.toByteArray(Charsets.UTF_8).size
+                fields[key] = trimmed
+                est -= (curBytes - newBytes)
+            }
+        }
     }
 
     override suspend fun pullDeltas(cursor: Long, limit: Int): SyncPullResponse = withContext(Dispatchers.IO) {

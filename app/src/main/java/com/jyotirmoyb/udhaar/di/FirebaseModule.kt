@@ -37,14 +37,20 @@ object FirebaseModule {
         }
     }
 
+    private val appCheckInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /**
      * Initializes Firebase App Check using the build-type-specific [AppCheckProviderInstaller]:
      * - `debug` source set installs the debug App Check provider (`debugImplementation` only)
      * - `release` source set installs PlayIntegrityAppCheckProviderFactory
      */
     fun initAppCheck(app: FirebaseApp) {
-        runCatching {
+        if (!appCheckInitialized.compareAndSet(false, true)) return
+        val result = runCatching {
             AppCheckProviderInstaller.install(app)
+        }
+        if (result.isFailure) {
+            appCheckInitialized.set(false)
         }
     }
 
@@ -88,7 +94,7 @@ object FirebaseModule {
         val app = if (context != null) {
             provideFirebaseApp(context.applicationContext)
         } else {
-            runCatching { FirebaseApp.getInstance() }.getOrNull()
+            runCatching { FirebaseApp.getInstance() }.getOrNull()?.also { initAppCheck(it) }
         }
         return if (app != null) {
             provideFirebaseFirestore(app, context ?: app.applicationContext)

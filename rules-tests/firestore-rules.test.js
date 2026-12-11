@@ -2346,6 +2346,271 @@ test("F3. Failure protection: multi-byte Unicode records, legacy rev recovery, e
   );
 });
 
+test("F4. Kotlin v2 SyncEnqueuer + FirestoreSyncTransport exact payloads (user, person, record, event, plan)", async () => {
+  const ownerDb = getOwnerDb();
+  const attackerDb = getAttackerDb();
+  const now = Date.now();
+  const hlc = `${now}:0:android_test1234`;
+
+  // 1. /users/{uid} exact pushUserProfile v2 payload (create + monotonic rev=2 update)
+  const userRef = ownerDb.collection("users").doc(OWNER_UID);
+  await assertSucceeds(
+    userRef.set(
+      {
+        uid: OWNER_UID,
+        ownerUid: OWNER_UID,
+        rev: 1,
+        createdAtMs: now,
+        updatedAtMs: now,
+        cloudSyncEnabled: true,
+        currency: "INR",
+        defaultCurrency: "INR",
+        schemaVersion: 2,
+        email: "alice@udhaar.test",
+        displayName: "Alice Sharma",
+        phoneNumber: "+919876543210",
+        contactPhone: "+919876543210",
+        upiId: "alice@okaxis",
+        deviceId: "android_test1234",
+      },
+      { merge: true }
+    )
+  );
+  await assertSucceeds(
+    userRef.set(
+      {
+        uid: OWNER_UID,
+        ownerUid: OWNER_UID,
+        rev: 2,
+        createdAtMs: now,
+        updatedAtMs: now + 100,
+        cloudSyncEnabled: true,
+        currency: "INR",
+        defaultCurrency: "INR",
+        schemaVersion: 2,
+        displayName: "Alice Sharma",
+        phoneNumber: "+919876543210",
+        contactPhone: "+919876543210",
+        deviceId: "android_test1234",
+      },
+      { merge: true }
+    )
+  );
+
+  // 2. /users/{uid}/people/{syncId} exact buildPersonPayloadJson + pushPersonMutation v2 payload
+  const personRef = ownerDb.collection("users").doc(OWNER_UID).collection("people").doc("per_1d86abcd");
+  await assertSucceeds(
+    personRef.set(
+      {
+        id: "per_1d86abcd",
+        personId: "per_1d86abcd",
+        syncId: "per_1d86abcd",
+        ownerUid: OWNER_UID,
+        uid: OWNER_UID,
+        name: "Ramesh Kumar",
+        displayName: "Ramesh Kumar",
+        phoneNumber: "+919811112222",
+        alternatePhoneNumber: "",
+        upiId: "",
+        email: "",
+        tagOrNotes: "Shop",
+        note: "Shop",
+        preferredCurrency: "INR",
+        language: "",
+        isFavorite: false,
+        quietHoursOverride: false,
+        lastInteractionMs: now,
+        isDeleted: false,
+        clientRev: 1,
+        hlc,
+        deviceId: "android_test1234",
+        rev: 1,
+        createdAtMs: now,
+        updatedAtMs: now,
+        schemaVersion: 2,
+      },
+      { merge: true }
+    )
+  );
+  await assertSucceeds(
+    personRef.set(
+      {
+        id: "per_1d86abcd",
+        personId: "per_1d86abcd",
+        syncId: "per_1d86abcd",
+        ownerUid: OWNER_UID,
+        uid: OWNER_UID,
+        name: "Ramesh Kumar",
+        displayName: "Ramesh Kumar",
+        phoneNumber: "+919811112222",
+        alternatePhoneNumber: "+919822223333",
+        upiId: "ramesh@upi",
+        email: "",
+        tagOrNotes: "Shop",
+        note: "Updated note",
+        preferredCurrency: "INR",
+        language: "hi",
+        isFavorite: true,
+        quietHoursOverride: false,
+        lastInteractionMs: now + 50,
+        isDeleted: false,
+        clientRev: 2,
+        hlc,
+        deviceId: "android_test1234",
+        rev: 2,
+        createdAtMs: now,
+        updatedAtMs: now + 50,
+        schemaVersion: 2,
+      },
+      { merge: true }
+    )
+  );
+  // Cross-user access denied
+  await assertFails(attackerDb.collection("users").doc(OWNER_UID).collection("people").doc("per_1d86abcd").get());
+
+  // 3. /users/{uid}/events/{syncId} exact buildPaymentPayloadJson + pushEventMutation v2 payload
+  const eventRef = ownerDb.collection("users").doc(OWNER_UID).collection("events").doc("pay_v2_1");
+  await assertSucceeds(
+    eventRef.set({
+      id: "pay_v2_1",
+      eventId: "pay_v2_1",
+      paymentId: "pay_v2_1",
+      syncId: "pay_v2_1",
+      ownerUid: OWNER_UID,
+      uid: OWNER_UID,
+      recordId: "rec_v2_1",
+      recordSyncId: "rec_v2_1",
+      eventType: "PAYMENT",
+      amountPaise: 50000,
+      paymentMode: "UPI",
+      timestampMs: now,
+      paidAtMs: now,
+      note: "Part payment",
+      recordedByName: "Alice Sharma",
+      isAcknowledged: true,
+      isDeleted: false,
+      clientRev: 1,
+      hlc,
+      deviceId: "android_test1234",
+      rev: 1,
+      createdAtMs: now,
+      updatedAtMs: now,
+      schemaVersion: 2,
+    })
+  );
+
+  // 4. /users/{uid}/plans/{syncId} exact buildPlanPayloadJson + pushPlanMutation v2 payload
+  const planRef = ownerDb.collection("users").doc(OWNER_UID).collection("plans").doc("plan_v2_1");
+  await assertSucceeds(
+    planRef.set(
+      {
+        id: "plan_v2_1",
+        planId: "plan_v2_1",
+        syncId: "plan_v2_1",
+        ownerUid: OWNER_UID,
+        uid: OWNER_UID,
+        recordId: "rec_v2_1",
+        recordSyncId: "rec_v2_1",
+        frequency: "MONTHLY",
+        installmentCount: 3,
+        installmentAmountPaise: 50000,
+        totalAmountPaise: 150000,
+        interestMode: "NONE",
+        flatInterestRate: 0.0,
+        startDateMs: now,
+        nextDueDateMs: now + 86400000 * 30,
+        status: "ACTIVE",
+        installmentsJson: '[{"seq":1,"due":1700000000000,"amt":50000,"paid":0,"st":"PENDING"}]',
+        scheduleProposalStatus: "NONE",
+        isDeleted: false,
+        clientRev: 1,
+        hlc,
+        deviceId: "android_test1234",
+        rev: 1,
+        createdAtMs: now,
+        updatedAtMs: now,
+        schemaVersion: 2,
+      },
+      { merge: true }
+    )
+  );
+
+  // 5. /users/{uid}/records/{syncId} exact full 38-field buildRecordPayloadJson + pushRecordMutation v2 payload
+  const recRef = ownerDb.collection("users").doc(OWNER_UID).collection("records").doc("rec_v2_full_1");
+  await assertSucceeds(
+    recRef.set(
+      {
+        id: "rec_v2_full_1",
+        recordId: "rec_v2_full_1",
+        remoteId: "rem_v2_full_1",
+        syncId: "rec_v2_full_1",
+        ownerUid: OWNER_UID,
+        uid: OWNER_UID,
+        partyId: "per_1d86abcd",
+        partySyncId: "per_1d86abcd",
+        partyName: "Ramesh Kumar",
+        phoneNumber: "+919811112222",
+        lenderName: "Alice Sharma",
+        borrowerName: "Ramesh Kumar",
+        direction: "GIVEN",
+        transactionType: "GIVEN",
+        currency: "INR",
+        principalAmountPaise: 150000,
+        amountPaise: 150000,
+        amountPaidPaise: 50000,
+        remainingAmountPaise: 100000,
+        paymentMode: "UPI",
+        isInterestEnabled: true,
+        interestType: "SIMPLE",
+        interestRate: 2.5,
+        interestRatePeriod: "PER_MONTH",
+        compoundFrequency: "MONTHLY",
+        startDateMs: now - 86400000,
+        dueDateMs: now + 86400000 * 30,
+        isSettled: false,
+        status: "PARTIALLY_PAID",
+        verificationStatus: "PENDING",
+        contentHash: "a".repeat(64),
+        note: "Shop materials udhaar",
+        isDeleted: false,
+        clientRev: 1,
+        hlc,
+        deviceId: "android_test1234",
+        rev: 1,
+        createdAtMs: now,
+        updatedAtMs: now,
+        schemaVersion: 2,
+      },
+      { merge: true }
+    )
+  );
+  await assertSucceeds(
+    recRef.set(
+      {
+        id: "rec_v2_full_1",
+        recordId: "rec_v2_full_1",
+        syncId: "rec_v2_full_1",
+        ownerUid: OWNER_UID,
+        uid: OWNER_UID,
+        amountPaidPaise: 150000,
+        remainingAmountPaise: 0,
+        isSettled: true,
+        settledAtMs: now + 200,
+        status: "SETTLED",
+        clientRev: 2,
+        hlc,
+        deviceId: "android_test1234",
+        rev: 2,
+        createdAtMs: now,
+        updatedAtMs: now + 200,
+        schemaVersion: 2,
+      },
+      { merge: true }
+    )
+  );
+});
+
+
 
 
 
