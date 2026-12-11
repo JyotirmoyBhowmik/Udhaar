@@ -1361,6 +1361,36 @@
     <string name="installment_schedule_summary_fmt">First due %1$s • Tap to customize</string>
     <string name="installment_per_payment_fmt">%1$d × %2$s</string>
     <string name="installment_manual_caption">Manual reminders only — no automatic bank debit</string>
+    <string name="shortcut_add_udhaar_short">New Udhaar</string>
+    <string name="shortcut_add_udhaar_long">Record a new Udhaar entry</string>
+    <string name="shortcut_group_split_short">Group Split</string>
+    <string name="shortcut_group_split_long">Split a bill with a group</string>
+    <string name="shortcut_people_short">People</string>
+    <string name="shortcut_people_long">Open People &amp; Khata list</string>
+    <string name="pull_refresh_synced">Cloud sync complete</string>
+    <string name="pull_refresh_local_up_to_date">Ledger is up to date</string>
+    <string name="pull_refresh_sync_queued">Sync queued — will retry when online</string>
+    <string name="home_quick_tip_text">Tip: Swipe cards to pay or remind • Tap to expand • Pull down to sync</string>
+    <string name="cd_dismiss_quick_tip">Dismiss quick tip</string>
+    <string name="search_jump_section_label">Quick jump</string>
+    <string name="search_jump_history_fmt">%1$d in History →</string>
+    <string name="search_jump_active_fmt">%1$d in Active →</string>
+    <string name="search_jump_records_fmt">%1$d matching records →</string>
+    <string name="search_jump_khata_fmt">%1$s · Khata →</string>
+    <string name="help_shortcuts_tips_title">Quick shortcuts &amp; tips</string>
+    <string name="help_shortcuts_tips_subtitle">Swipe actions, pull-to-sync &amp; home icon shortcuts</string>
+    <string name="help_tip_swipe_title">Swipe any record card</string>
+    <string name="help_tip_swipe_desc">Swipe right to record a payment or swipe left to send a reminder.</string>
+    <string name="help_tip_expand_title">Tap cards to expand</string>
+    <string name="help_tip_expand_desc">Tap a compact card to reveal quick Pay, Remind, QR, Chat &amp; Verify actions.</string>
+    <string name="help_tip_pull_sync_title">Pull down to sync</string>
+    <string name="help_tip_pull_sync_desc">Swipe down on Active, People, or History to trigger an instant sync check.</string>
+    <string name="help_tip_app_icon_title">Long-press app icon</string>
+    <string name="help_tip_app_icon_desc">Jump straight to New Udhaar, Group Split, or People from your home screen.</string>
+    <string name="help_faq_subtitle">Tap to view common answers</string>
+    <string name="help_support_action_short">Email</string>
+    <string name="help_grievance_action_short">Write</string>
+    <string name="help_grievance_summary">DPDP Act privacy &amp; data grievances</string>
 </resources>
 
 

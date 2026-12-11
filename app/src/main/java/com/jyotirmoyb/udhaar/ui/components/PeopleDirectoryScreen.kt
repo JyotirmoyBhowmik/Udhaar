@@ -98,7 +98,9 @@ fun PeopleDirectoryContent(
     listState: LazyListState = rememberLazyListState(),
     onQuickRecordPayment: ((CalculatedUdhaarSummary) -> Unit)? = null,
     onQuickRemind: ((CalculatedUdhaarSummary) -> Unit)? = null,
-    onQuickVerifyLink: ((CalculatedUdhaarSummary) -> Unit)? = null
+    onQuickVerifyLink: ((CalculatedUdhaarSummary) -> Unit)? = null,
+    matchingRecordsCount: Int = 0,
+    onJumpToRecordsSearch: () -> Unit = {}
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
     var selectedAdaptivePartyId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -196,6 +198,16 @@ fun PeopleDirectoryContent(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (searchQuery.isNotBlank() && matchingRecordsCount > 0) {
+                    item(key = "people_search_records_jump") {
+                        PeopleSearchRecordsJumpPill(
+                            matchingRecordsCount = matchingRecordsCount,
+                            onJumpToRecords = onJumpToRecordsSearch,
+                            modifier = udhaarAnimateItem(reducedMotion)
+                        )
                     }
                 }
 

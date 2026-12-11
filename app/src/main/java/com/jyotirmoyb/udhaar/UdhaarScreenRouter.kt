@@ -76,7 +76,9 @@ internal fun UdhaarScreenRouter(
     signInOrReconnectGoogleDrive: () -> Unit,
     signOutFromDrive: () -> Unit,
     onLaunchSaveJsonDocument: (fileName: String, jsonContent: String) -> Unit,
-    onLaunchOpenDocument: () -> Unit
+    onLaunchOpenDocument: () -> Unit,
+    pendingOpenGroupSplit: Boolean = false,
+    onConsumeOpenGroupSplit: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -334,7 +336,9 @@ internal fun UdhaarScreenRouter(
                                     },
                                     onShareVerificationLink = { summary ->
                                         viewModel.requestVerificationForTransaction(summary.transaction)
-                                    }
+                                    },
+                                    pendingOpenGroupSplit = pendingOpenGroupSplit,
+                                    onConsumeOpenGroupSplit = onConsumeOpenGroupSplit
                                 )
                             }
                             is UdhaarNavDestination.PartyDetail -> {

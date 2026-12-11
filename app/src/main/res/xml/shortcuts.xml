@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_new_udhaar"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add_udhaar"
+        android:shortcutShortLabel="@string/shortcut_add_udhaar_short"
+        android:shortcutLongLabel="@string/shortcut_add_udhaar_long">
+        <intent
+            android:action="com.jyotirmoyb.udhaar.action.SHORTCUT_ADD_UDHAAR"
+            android:targetPackage="com.jyotirmoyb.udhaar"
+            android:targetClass="com.jyotirmoyb.udhaar.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_group_split"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_group_split"
+        android:shortcutShortLabel="@string/shortcut_group_split_short"
+        android:shortcutLongLabel="@string/shortcut_group_split_long">
+        <intent
+            android:action="com.jyotirmoyb.udhaar.action.SHORTCUT_GROUP_SPLIT"
+            android:targetPackage="com.jyotirmoyb.udhaar"
+            android:targetClass="com.jyotirmoyb.udhaar.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_people"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_people"
+        android:shortcutShortLabel="@string/shortcut_people_short"
+        android:shortcutLongLabel="@string/shortcut_people_long">
+        <intent
+            android:action="com.jyotirmoyb.udhaar.action.SHORTCUT_PEOPLE"
+            android:targetPackage="com.jyotirmoyb.udhaar"
+            android:targetClass="com.jyotirmoyb.udhaar.MainActivity" />
+    </shortcut>
+</shortcuts>

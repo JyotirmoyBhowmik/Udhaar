@@ -52,6 +52,7 @@ import com.jyotirmoyb.udhaar.data.UdhaarDatabase
 import com.jyotirmoyb.udhaar.data.UdhaarRepository
 import com.jyotirmoyb.udhaar.notification.ChatNotificationHelper
 import com.jyotirmoyb.udhaar.notification.ReminderReceiver
+import com.jyotirmoyb.udhaar.ui.ActiveScreen
 import com.jyotirmoyb.udhaar.ui.UdhaarViewModel
 import com.jyotirmoyb.udhaar.ui.theme.AppThemeMode
 import com.jyotirmoyb.udhaar.ui.theme.UdhaarTheme
@@ -77,6 +78,14 @@ open class MainActivity : FragmentActivity() {
     private var pendingRemoteRecordId by mutableStateOf<String?>(null)
     private var pendingShowUpdates by mutableStateOf(false)
     private var pendingOpenAddUdhaar by mutableStateOf(false)
+    private var pendingOpenGroupSplit by mutableStateOf(false)
+    private var pendingOpenPeopleTab by mutableStateOf(false)
+
+    companion object {
+        const val ACTION_SHORTCUT_ADD_UDHAAR = "com.jyotirmoyb.udhaar.action.SHORTCUT_ADD_UDHAAR"
+        const val ACTION_SHORTCUT_GROUP_SPLIT = "com.jyotirmoyb.udhaar.action.SHORTCUT_GROUP_SPLIT"
+        const val ACTION_SHORTCUT_PEOPLE = "com.jyotirmoyb.udhaar.action.SHORTCUT_PEOPLE"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -200,7 +209,19 @@ open class MainActivity : FragmentActivity() {
                             }
                         }
 
-                        UdhaarApp(viewModel = viewModel)
+                        val shouldOpenPeopleTab = pendingOpenPeopleTab
+                        LaunchedEffect(shouldOpenPeopleTab) {
+                            if (shouldOpenPeopleTab) {
+                                viewModel.switchMainTab(ActiveScreen.PEOPLE_DIRECTORY)
+                                pendingOpenPeopleTab = false
+                            }
+                        }
+
+                        UdhaarApp(
+                            viewModel = viewModel,
+                            pendingOpenGroupSplit = pendingOpenGroupSplit,
+                            onConsumeOpenGroupSplit = { pendingOpenGroupSplit = false }
+                        )
                     }
                 }
             }
@@ -264,6 +285,12 @@ open class MainActivity : FragmentActivity() {
             pendingOpenAddUdhaar = true
         }
 
+        when (intent.action) {
+            ACTION_SHORTCUT_ADD_UDHAAR -> pendingOpenAddUdhaar = true
+            ACTION_SHORTCUT_GROUP_SPLIT -> pendingOpenGroupSplit = true
+            ACTION_SHORTCUT_PEOPLE -> pendingOpenPeopleTab = true
+        }
+
         // Validate chat thread keys and record IDs against max length and safe character set
         val safeChatKey = rawChatKey?.takeIf { it.length in 1..128 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' || c == ':' } }
         val safeRemoteRecId = rawRemoteRecId?.takeIf { it.length in 1..128 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }
@@ -304,7 +331,11 @@ open class MainActivity : FragmentActivity() {
 }
 
 @Composable
-fun UdhaarApp(viewModel: UdhaarViewModel) {
+fun UdhaarApp(
+    viewModel: UdhaarViewModel,
+    pendingOpenGroupSplit: Boolean = false,
+    onConsumeOpenGroupSplit: () -> Unit = {}
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -576,7 +607,9 @@ fun UdhaarApp(viewModel: UdhaarViewModel) {
         },
         onLaunchOpenDocument = {
             openDocumentLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-        }
+        },
+        pendingOpenGroupSplit = pendingOpenGroupSplit,
+        onConsumeOpenGroupSplit = onConsumeOpenGroupSplit
     )
 
     if (uiState.blockingSqlCipherError == null && uiState.isAuthenticated) {

@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -37,8 +38,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.content.Context
+import com.jyotirmoyb.udhaar.sync.SyncTriggerManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -126,9 +132,12 @@ fun DashboardScreen(
     historyAndSearchPagingFlow: Flow<PagingData<TransactionHistoryProjection>>? = null,
     onQuickRecordPartialPayment: (CalculatedUdhaarSummary, Double, PaymentMode) -> Unit = { _, _, _ -> },
     onShareVerificationLink: (CalculatedUdhaarSummary) -> Unit = {},
-    onOpenAccountSyncSettings: () -> Unit = onSettingsClick
+    onOpenAccountSyncSettings: () -> Unit = onSettingsClick,
+    pendingOpenGroupSplit: Boolean = false,
+    onConsumeOpenGroupSplit: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var pendingExtensionSummary by remember { mutableStateOf<CalculatedUdhaarSummary?>(null) }
     var quickPaymentTargetSummary by remember { mutableStateOf<CalculatedUdhaarSummary?>(null) }
     var showGroupSplitSheet by rememberSaveable { mutableStateOf(false) }
@@ -138,6 +147,51 @@ fun DashboardScreen(
     var isHistoryMode by rememberSaveable { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotionEnabled()
     val snackbarHostState = remember { SnackbarHostState() }
+    var isPullRefreshing by remember { mutableStateOf(false) }
+
+    val tipPrefs = remember(context) {
+        runCatching { context.getSharedPreferences(PREFS_UI_TIPS, Context.MODE_PRIVATE) }.getOrNull()
+    }
+    var isQuickTipDismissed by remember(tipPrefs) {
+        mutableStateOf(tipPrefs?.getBoolean(KEY_QUICK_TIP_DISMISSED, false) ?: false)
+    }
+
+    LaunchedEffect(pendingOpenGroupSplit) {
+        if (pendingOpenGroupSplit) {
+            showGroupSplitSheet = true
+            onConsumeOpenGroupSplit()
+        }
+    }
+
+    val pullSyncedText = stringResource(R.string.pull_refresh_synced)
+    val pullQueuedText = stringResource(R.string.pull_refresh_sync_queued)
+    val pullLocalText = stringResource(R.string.pull_refresh_local_up_to_date)
+
+    val triggerPullToRefresh: () -> Unit = {
+        if (!isPullRefreshing) {
+            isPullRefreshing = true
+            coroutineScope.launch {
+                val startedAt = System.currentTimeMillis()
+                val outcome = runCatching {
+                    SyncTriggerManager.runManualPullToRefreshSync(context)
+                }.getOrDefault(SyncTriggerManager.ManualRefreshOutcome.LOCAL_ONLY)
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < 450L) {
+                    delay(450L - elapsed)
+                }
+                isPullRefreshing = false
+                val feedback = when (outcome) {
+                    SyncTriggerManager.ManualRefreshOutcome.SYNCED -> pullSyncedText
+                    SyncTriggerManager.ManualRefreshOutcome.QUEUED -> pullQueuedText
+                    SyncTriggerManager.ManualRefreshOutcome.LOCAL_ONLY -> pullLocalText
+                }
+                snackbarHostState.showSnackbar(
+                    message = feedback,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+    }
 
     val pendingOutboxFlow = remember(context) {
         runCatching { UdhaarDatabase.getInstance(context).syncOutboxDao().getPendingCountFlow() }
@@ -372,8 +426,27 @@ fun DashboardScreen(
                 Modifier.fillMaxSize()
             }
 
-            Box(modifier = rootModifier, contentAlignment = Alignment.TopCenter) {
+            PullToRefreshBox(
+                isRefreshing = isPullRefreshing,
+                onRefresh = triggerPullToRefresh,
+                modifier = rootModifier.testTag("dashboard_pull_to_refresh"),
+                contentAlignment = Alignment.TopCenter
+            ) {
                 if (isPeopleTab) {
+                    val trimmedPeopleQuery = uiState.peopleSearchQuery.trim()
+                    val matchingRecordsForPeopleSearch = remember(trimmedPeopleQuery, uiState.allCalculatedItems) {
+                        if (trimmedPeopleQuery.isBlank()) {
+                            0
+                        } else {
+                            uiState.allCalculatedItems.count { item ->
+                                val tx = item.transaction
+                                tx.partyName.contains(trimmedPeopleQuery, ignoreCase = true) ||
+                                    tx.phoneNumber.contains(trimmedPeopleQuery, ignoreCase = true) ||
+                                    tx.notes.contains(trimmedPeopleQuery, ignoreCase = true)
+                            }
+                        }
+                    }
+
                     PeopleDirectoryContent(
                         partyKhataList = uiState.filteredPartyKhataList,
                         enabledCurrencies = enabledCurrencies,
@@ -395,9 +468,47 @@ fun DashboardScreen(
                         listState = peopleListState,
                         onQuickRecordPayment = { summary -> quickPaymentTargetSummary = summary },
                         onQuickRemind = onWhatsAppClick,
-                        onQuickVerifyLink = onShareVerificationLink
+                        onQuickVerifyLink = onShareVerificationLink,
+                        matchingRecordsCount = matchingRecordsForPeopleSearch,
+                        onJumpToRecordsSearch = {
+                            val q = uiState.peopleSearchQuery.trim()
+                            isHistoryMode = false
+                            onSwitchTab(ActiveScreen.DASHBOARD)
+                            onSelectFilter(LedgerFilter.ALL)
+                            onSearchQueryChange(q)
+                        }
                     )
                 } else {
+                    val trimmedLedgerQuery = uiState.searchQuery.trim()
+                    val unifiedMatchingPeople = remember(trimmedLedgerQuery, uiState.partyKhataList) {
+                        if (trimmedLedgerQuery.isBlank()) {
+                            emptyList()
+                        } else {
+                            uiState.partyKhataList.filter { khata ->
+                                val p = khata.party
+                                p.name.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                    p.phoneNumber.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                    p.upiId.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                    p.tagOrNotes.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                    p.notes.contains(trimmedLedgerQuery, ignoreCase = true)
+                            }
+                        }
+                    }
+                    val crossTabRecordMatches = remember(trimmedLedgerQuery, uiState.allCalculatedItems, selectedPillTab) {
+                        if (trimmedLedgerQuery.isBlank()) {
+                            0
+                        } else {
+                            val lookForSettled = selectedPillTab != HomePillTab.HISTORY
+                            uiState.allCalculatedItems.count { item ->
+                                val tx = item.transaction
+                                tx.isSettled == lookForSettled && (
+                                    tx.partyName.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                        tx.phoneNumber.contains(trimmedLedgerQuery, ignoreCase = true) ||
+                                        tx.notes.contains(trimmedLedgerQuery, ignoreCase = true)
+                                    )
+                            }
+                        }
+                    }
                     val selectedDetailSummary = remember(uiState.filteredItems, selectedAdaptiveTxId, uiState.detailTransactionId) {
                         val targetId = selectedAdaptiveTxId ?: uiState.detailTransactionId
                         uiState.filteredItems.firstOrNull { it.transaction.id == targetId }
@@ -446,6 +557,29 @@ fun DashboardScreen(
                                             isHistoryMode = (filter == LedgerFilter.SETTLED)
                                             onSelectFilter(filter)
                                         }
+                                    )
+                                }
+                            }
+
+                            if (trimmedLedgerQuery.isNotBlank() &&
+                                (unifiedMatchingPeople.isNotEmpty() || crossTabRecordMatches > 0)
+                            ) {
+                                item(key = "unified_search_quick_jump_item") {
+                                    UnifiedSearchQuickJumpStrip(
+                                        matchingPeople = unifiedMatchingPeople,
+                                        isHistoryMode = selectedPillTab == HomePillTab.HISTORY,
+                                        crossTabMatchCount = crossTabRecordMatches,
+                                        onPartyClick = onPartyClick,
+                                        onCrossTabJump = {
+                                            if (selectedPillTab == HomePillTab.HISTORY) {
+                                                isHistoryMode = false
+                                                onSelectFilter(LedgerFilter.ALL)
+                                            } else {
+                                                isHistoryMode = true
+                                                onSelectFilter(LedgerFilter.SETTLED)
+                                            }
+                                        },
+                                        modifier = udhaarAnimateItem(reducedMotion)
                                     )
                                 }
                             }
@@ -516,6 +650,23 @@ fun DashboardScreen(
                                         onOpenGroupSplit = { showGroupSplitSheet = true },
                                         onTransactionSortOptionChange = onTransactionSortOptionChange,
                                         onDateRangeFilterChange = onDateRangeFilterChange
+                                    )
+                                }
+                            }
+
+                            if (!isQuickTipDismissed &&
+                                selectedPillTab == HomePillTab.ACTIVE &&
+                                uiState.filteredItems.isNotEmpty() &&
+                                trimmedLedgerQuery.isBlank()
+                            ) {
+                                item(key = "home_quick_tip_banner_item") {
+                                    DashboardQuickTipBanner(
+                                        onDismiss = {
+                                            isQuickTipDismissed = true
+                                            tipPrefs?.edit()?.putBoolean(KEY_QUICK_TIP_DISMISSED, true)?.apply()
+                                            onDismissCoachMarks()
+                                        },
+                                        modifier = udhaarAnimateItem(reducedMotion)
                                     )
                                 }
                             }

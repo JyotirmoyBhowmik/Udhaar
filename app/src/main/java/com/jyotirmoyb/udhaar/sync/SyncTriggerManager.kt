@@ -100,6 +100,27 @@ object SyncTriggerManager {
         }
     }
 
+    enum class ManualRefreshOutcome {
+        SYNCED,
+        QUEUED,
+        LOCAL_ONLY
+    }
+
+    suspend fun runManualPullToRefreshSync(context: Context): ManualRefreshOutcome {
+        val ctx = context.applicationContext
+        init(ctx)
+        val tokenStore = EncryptedTokenStore(ctx)
+        if (!tokenStore.isCloudSyncEnabled() || tokenStore.getUserId().isNullOrBlank()) {
+            return ManualRefreshOutcome.LOCAL_ONLY
+        }
+        val ok = runInProcessSyncIfReady(ctx)
+        if (!ok) {
+            SyncWorker.enqueueImmediate(ctx)
+            return ManualRefreshOutcome.QUEUED
+        }
+        return ManualRefreshOutcome.SYNCED
+    }
+
     fun syncUserProfileNow(context: Context) {
         val ctx = context.applicationContext
         scope.launch {
