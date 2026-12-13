@@ -1,10 +1,10 @@
 // =========================================================================
-// Udhaar Web Service Worker — Static Shell, Web Push & Offline Sync (v30.0)
+// Udhaar Web Service Worker — Static Shell, Web Push & Offline Sync (v35.0)
 // Security Rule: NEVER cache record data, secret tokens, or /api/* endpoints
 // Never serve or cache redirected responses for navigation requests
 // =========================================================================
 
-const CACHE_NAME = "udhaar-shell-v30";
+const CACHE_NAME = "udhaar-shell-v35";
 const SHELL_ASSETS = [
   "/u/guest.css",
   "/u/firebase-init.js",

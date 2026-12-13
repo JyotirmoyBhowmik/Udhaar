@@ -216,10 +216,11 @@ test("Landing Page, Privacy Page, Terms Page & Asset Integrity", async (t) => {
     }
   });
 
-  await t.test("13. Single-Line Navbar, SW Navigation Fix (/ledger/), v30.0 Changelog & Ledger CSP", () => {
+  await t.test("13. Single-Line Navbar, SW Navigation Fix (/ledger/), v35.0 Production Changelog & Ledger CSP", () => {
     const swContent = fs.readFileSync(path.resolve(__dirname, "../web/sw.js"), "utf8");
     const ledgerJs = fs.readFileSync(path.resolve(__dirname, "../web/ledger/ledger.js"), "utf8");
     const updatesJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../web/updates.json"), "utf8"));
+    const siteConfig = require(path.resolve(__dirname, "../web/site-config.js"));
 
     // Navbar nowrap rules
     assert.match(landingCss, /\.nav-links a\s*\{[^}]*white-space:\s*nowrap/i, "Navbar links must not wrap across multiple lines");
@@ -236,11 +237,35 @@ test("Landing Page, Privacy Page, Terms Page & Asset Integrity", async (t) => {
     // Web Ledger JS must not emit CSP-blocked inline style attributes
     assert.doesNotMatch(ledgerJs, /style=["'][^"']*["']/, "web/ledger/ledger.js must not emit inline style attributes");
 
-    // What's New / Version changelog must include v30.0 in all 5 languages
-    assert.strictEqual(updatesJson[0].version, "30.0", "Latest updates.json entry must be v30.0");
+    // Production Google Play status & v35.0 version alignment
+    assert.strictEqual(siteConfig.PLAY_STORE_LIVE, true, "SITE_CONFIG.PLAY_STORE_LIVE must be true for Production release");
+    assert.strictEqual(siteConfig.APP_VERSION, "35.0", "SITE_CONFIG.APP_VERSION must be 35.0");
+    assert.strictEqual(
+      siteConfig.PLAY_STORE_URL,
+      "https://play.google.com/store/apps/details?id=com.jyotirmoyb.udhaar",
+      "SITE_CONFIG.PLAY_STORE_URL must point to public Play Store listing"
+    );
+
+    const publicPages = [
+      "index.html",
+      "privacy.html",
+      "terms.html",
+      "delete-account.html",
+      "guide/index.html",
+      "trust/index.html",
+      "updates/index.html"
+    ];
+    for (const relPath of publicPages) {
+      const html = fs.readFileSync(path.resolve(__dirname, "../web", relPath), "utf8");
+      assert.doesNotMatch(html, /play\.google\.com\/apps\/testing\//i, `${relPath} must not link to closed-testing URL`);
+      assert.doesNotMatch(html, /Join early access/i, `${relPath} must not show 'Join early access' after Production launch`);
+    }
+
+    // What's New / Version changelog must include v35.0 in all 5 languages
+    assert.strictEqual(updatesJson[0].version, "35.0", "Latest updates.json entry must be v35.0");
     for (const lang of ["en", "hi", "bn", "as", "ne"]) {
-      assert.ok(updatesJson[0].title[lang], `v30.0 changelog title missing '${lang}'`);
-      assert.ok(Array.isArray(updatesJson[0].highlights[lang]) && updatesJson[0].highlights[lang].length >= 3, `v30.0 highlights missing '${lang}'`);
+      assert.ok(updatesJson[0].title[lang], `v35.0 changelog title missing '${lang}'`);
+      assert.ok(Array.isArray(updatesJson[0].highlights[lang]) && updatesJson[0].highlights[lang].length >= 3, `v35.0 highlights missing '${lang}'`);
     }
   });
 

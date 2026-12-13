@@ -939,7 +939,7 @@
    * When PLAY_STORE_LIVE === false, update store buttons to "Join early access"
    */
   function syncSiteConfigButtons() {
-    const cfg = window.SITE_CONFIG || { PLAY_STORE_LIVE: false, CLOSED_TESTING_URL: "https://play.google.com/apps/testing/com.jyotirmoyb.udhaar", PLAY_STORE_URL: "https://play.google.com/store/apps/details?id=com.jyotirmoyb.udhaar" };
+    const cfg = window.SITE_CONFIG || { PLAY_STORE_LIVE: true, CLOSED_TESTING_URL: "https://play.google.com/apps/testing/com.jyotirmoyb.udhaar", PLAY_STORE_URL: "https://play.google.com/store/apps/details?id=com.jyotirmoyb.udhaar" };
     const isLive = cfg.PLAY_STORE_LIVE === true;
     const targetUrl = isLive ? cfg.PLAY_STORE_URL : cfg.CLOSED_TESTING_URL;
     const labelKey = isLive ? "btn_get_play" : "btn_early_access";

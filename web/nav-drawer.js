@@ -43,12 +43,21 @@
       }
     });
 
-    // Keep drawer CTA synced with SITE_CONFIG (early access vs Play Store live)
-    const drawerCta = mobileDrawer.querySelector("[data-store-button='drawer']");
-    if (drawerCta && typeof window.SITE_CONFIG === "object" && window.SITE_CONFIG) {
+    // Keep header & drawer CTAs synced with SITE_CONFIG (early access vs Play Store live)
+    if (typeof window.SITE_CONFIG === "object" && window.SITE_CONFIG) {
       const cfg = window.SITE_CONFIG;
-      drawerCta.href = cfg.PLAY_STORE_LIVE ? cfg.PLAY_STORE_URL : cfg.CLOSED_TESTING_URL;
-      drawerCta.textContent = cfg.PLAY_STORE_LIVE ? "Get on Google Play" : "Join early access";
+      const targetHref = cfg.PLAY_STORE_LIVE ? cfg.PLAY_STORE_URL : cfg.CLOSED_TESTING_URL;
+      const targetLabel = cfg.PLAY_STORE_LIVE ? "Get on Google Play" : "Join early access";
+      const drawerCta = mobileDrawer.querySelector("[data-store-button='drawer']");
+      if (drawerCta) {
+        drawerCta.href = targetHref;
+        drawerCta.textContent = targetLabel;
+      }
+      const headerCta = document.getElementById("header-play-btn");
+      if (headerCta) {
+        headerCta.href = targetHref;
+        headerCta.textContent = targetLabel;
+      }
     }
   }
 

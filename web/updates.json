@@ -1,5 +1,48 @@
 [
   {
+    "version": "35.0",
+    "date": "December 2026",
+    "title": {
+      "en": "v35.0 — Official Google Play Production Release & Quick Access Upgrades",
+      "hi": "v35.0 — आधिकारिक Google Play प्रोडक्शन रिलीज़ और त्वरित उपयोग सुधार",
+      "bn": "v35.0 — অফিসিয়াল Google Play প্রোডাকশন রিলিজ ও দ্রুত ব্যবহারের উন্নতি",
+      "as": "v35.0 — অফিচিয়েল Google Play প্ৰডাকচন ৰিলিজ আৰু দ্ৰুত ব্যৱহাৰৰ উন্নতি",
+      "ne": "v35.0 — आधिकारिक Google Play प्रोडक्सन रिलिज र छिटो पहुँच सुधार"
+    },
+    "highlights": {
+      "en": [
+        "Udhaar - Personal Ledger & Khata (com.jyotirmoyb.udhaar) is now officially live in Production on Google Play for all Android users.",
+        "Faster daily workflow with home screen quick shortcuts, pull-to-refresh cloud sync, quick tips banner, and cross-tab search jumps.",
+        "Added a compact in-app Help sheet and full release bytecode optimization for a smaller, faster Android app.",
+        "Updated Privacy Policy, Terms of Service, and Account & Data Deletion pages across all 5 languages to match our Google Play listing."
+      ],
+      "hi": [
+        "Udhaar - Personal Ledger & Khata (com.jyotirmoyb.udhaar) अब सभी Android उपयोगकर्ताओं के लिए Google Play प्रोडक्शन पर आधिकारिक रूप से उपलब्ध है।",
+        "होम स्क्रीन क्विक शॉर्टकट, पुल-टू-रिफ्रेश क्लाउड सिंक, त्वरित सुझाव बैनर और क्रॉस-टैब सर्च जंप के साथ तेज़ दैनिक उपयोग।",
+        "तेज़ और हल्के ऐप अनुभव के लिए इन-ऐप हेल्प शीट और बेहतर ऑप्टिमाइज़ेशन जोड़ा गया।",
+        "Google Play लिस्टिंग के अनुरूप सभी 5 भाषाओं में गोपनीयता नीति, सेवा की शर्तें और खाता हटाने के पेज अपडेट किए गए।"
+      ],
+      "bn": [
+        "Udhaar - Personal Ledger & Khata (com.jyotirmoyb.udhaar) এখন সব Android ব্যবহারকারীর জন্য Google Play প্রোডাকশনে অফিসিয়ালভাবে লাইভ।",
+        "হোম স্ক্রিন কুইক শর্টকাট, পুল-টু-রিফ্রেশ ক্লাউড সিঙ্ক, কুইক টিপস ব্যানার এবং ক্রস-ট্যাব সার্চ জাম্পের মাধ্যমে আরও দ্রুত কাজ।",
+        "ছোট ও দ্রুত অ্যাপের জন্য ইন-অ্যাপ হেল্প শিট এবং উন্নত পারফরম্যান্স অপ্টিমাইজেশন যুক্ত করা হয়েছে।",
+        "Google Play লিস্টিংয়ের সাথে সামঞ্জস্য রেখে ৫টি ভাষায় গোপনীয়তা নীতি, ব্যবহারের শর্তাবলী ও অ্যাকাউন্ট মোছার পেজ আপডেট করা হয়েছে।"
+      ],
+      "as": [
+        "Udhaar - Personal Ledger & Khata (com.jyotirmoyb.udhaar) এতিয়া সকলো Android ব্যৱহাৰকাৰীৰ বাবে Google Play প্ৰডাকচনত অফিচিয়েলভাৱে উপলব্ধ।",
+        "হোম স্ক্ৰীণ কুইক শ্বৰ্টকাট, পুল-টু-ৰিফ্ৰেছ ক্লাউড ছিংক, কুইক টিপছ বেনাৰ আৰু ক্ৰছ-টেব চাৰ্চ জাম্পৰ সৈতে দ্ৰুত দৈনিক ব্যৱহাৰ।",
+        "দ্ৰুত আৰু পাতল এপ অভিজ্ঞতাৰ বাবে ইন-এপ হেল্প শ্বীট আৰু উন্নত অপ্টিমাইজেচন যোগ কৰা হৈছে।",
+        "Google Play লিষ্টিঙৰ সৈতে সংগতি ৰাখি ৫টা ভাষাত গোপনীয়তা নীতি, সেৱাৰ চৰ্তাবলী আৰু একাউণ্ট মচা পেজ আপডেট কৰা হৈছে।"
+      ],
+      "ne": [
+        "Udhaar - Personal Ledger & Khata (com.jyotirmoyb.udhaar) अब सबै Android प्रयोगकर्ताहरूका लागि Google Play प्रोडक्सनमा आधिकारिक रूपमा उपलब्ध छ।",
+        "होम स्क्रिन क्विक सर्टकट, पुल-टु-रिफ्रेस क्लाउड सिङ्क, क्विक टिप्स ब्यानर र क्रस-ट्याब सर्च जम्पसहित अझ छिटो दैनिक प्रयोग।",
+        "छिटो र हल्का एप अनुभवका लागि इन-एप हेल्प सिट र सुधारिएको अप्टिमाइजेसन थपियो।",
+        "Google Play लिस्टिङसँग मेल खाने गरी ५ वटै भाषामा गोपनीयता नीति, सेवाका सर्तहरू र खाता मेटाउने पेजहरू अपडेट गरियो।"
+      ]
+    }
+  },
+  {
     "version": "30.0",
     "date": "November 2026",
     "title": {

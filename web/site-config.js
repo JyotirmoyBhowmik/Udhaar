@@ -4,8 +4,8 @@
  */
 const SITE_CONFIG = {
   // When false: shows "Join early access" (Play Console closed-testing link)
-  // When true: shows "Get it on Google Play" (public store listing)
-  PLAY_STORE_LIVE: false,
+  // When true: shows "Get on Google Play" (public store listing)
+  PLAY_STORE_LIVE: true,
 
   // Public Play Store Listing URL
   PLAY_STORE_URL: "https://play.google.com/store/apps/details?id=com.jyotirmoyb.udhaar",

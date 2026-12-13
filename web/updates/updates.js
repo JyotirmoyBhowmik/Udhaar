@@ -106,12 +106,13 @@
       versionPill.textContent = `Version ${window.SITE_CONFIG.APP_VERSION} Active`;
     }
 
-    // Play store early access link sync
-    if (window.SITE_CONFIG && !window.SITE_CONFIG.PLAY_STORE_LIVE) {
+    // Play store link sync (Production vs Early Access)
+    if (window.SITE_CONFIG) {
       const playBtn = document.getElementById("header-play-btn");
       if (playBtn) {
-        playBtn.href = window.SITE_CONFIG.EARLY_ACCESS_URL;
-        playBtn.textContent = "Join early access";
+        const isLive = window.SITE_CONFIG.PLAY_STORE_LIVE === true;
+        playBtn.href = isLive ? window.SITE_CONFIG.PLAY_STORE_URL : window.SITE_CONFIG.EARLY_ACCESS_URL;
+        playBtn.textContent = isLive ? "Get on Google Play" : "Join early access";
       }
     }
 
