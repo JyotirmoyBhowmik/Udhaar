@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Only the latest public release of Udhaar is actively supported with security updates.
+Only the latest public release of Udhaar (published under the [MIT License](./LICENSE)) is actively supported with security updates.
 
 | Version | Supported | Mode |
 | :--- | :--- | :--- |
-| **28.0 (`versionCode = 28`)** | Yes | Spark Mode (`UDHAAR_TIER = "spark"`, `CLOUD_FEATURES = false`) |
-| `< 28.0` | No | Upgrade to 28.0+ |
+| **35.0 (`versionCode = 35`)** | Yes | Spark Mode (`UDHAAR_TIER = "spark"`, `BLAZE_FEATURES_ENABLED = false`) |
+| `< 35.0` | No | Upgrade to 35.0+ via Google Play or build from `main` |
 
 ---
 

@@ -53,7 +53,7 @@ Project: `gen-lang-client-0216629575` (or your corresponding Google Cloud projec
 4. **App Domain**:
    - **Application home page:** `https://udhaar.jyotirmoyb.com/`
    - **Application privacy policy link:** `https://udhaar.jyotirmoyb.com/privacy.html`
-   - **Application terms of service link:** `https://udhaar.jyotirmoyb.com/`
+   - **Application terms of service link:** `https://udhaar.jyotirmoyb.com/terms.html`
    - **Authorized domains:** `jyotirmoyb.com`
 5. **Developer contact information**:
    - Email: `admin@jyotirmoyb.com`

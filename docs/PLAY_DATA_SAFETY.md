@@ -1,7 +1,7 @@
-# Google Play Data Safety Declaration — Udhaar (v32.0)
+# Google Play Data Safety Declaration — Udhaar (v35.0)
 
 **Package Name:** `com.jyotirmoyb.udhaar`  
-**Version:** `32.0` (`versionCode = 32`)  
+**Version:** `35.0` (`versionCode = 35`)  
 **Canonical Source:** This file is the single source of truth for Google Play Data Safety declarations (duplicate `docs/play-data-safety.md` removed).  
 **Application Architecture:** Offline-first personal ledger & Khata with hardware-backed local encryption (SQLCipher AES-256 + Android Keystore) and optional Firebase Spark (free tier) cloud verification & messaging.  
 **Cloud Verification Gate Policy (`BuildConfig.REQUIRE_CLOUD_VERIFICATION`):** Defaults to `false`. On launch, Udhaar presents optional Cloud Verification (Google Sign-In or verified Email/Password) with an explicit **Continue locally without cloud sync** option so users can run the app 100% locally with zero account or cloud transmission. When a build sets `-Pudhaar.requireCloudVerification=true`, verified cloud sign-in is required before entering the ledger.  

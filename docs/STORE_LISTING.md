@@ -1,7 +1,8 @@
-# Google Play Store Listing — Udhaar (v32.0)
+# Google Play Store Listing — Udhaar (v35.0)
 
 **Package Name:** `com.jyotirmoyb.udhaar`  
-**Version:** `32.0` (`versionCode = 32`)  
+**Version:** `35.0` (`versionCode = 35`)  
+**Google Play URL:** `https://play.google.com/store/apps/details?id=com.jyotirmoyb.udhaar`  
 **Category:** Finance / Personal Bookkeeping  
 **Target Audience:** General (18+)  
 **Policy Compliance:** Google Play Financial Services Policy (Personal Bookkeeping & Accounting Tools)  

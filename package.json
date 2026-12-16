@@ -1,7 +1,14 @@
 {
   "name": "udhaar-web",
-  "version": "34.0.0",
-  "description": "Udhaar — Keep clear records of money you lend and borrow. Web landing, Trust Center, and Guest Confirmation Portal.",
+  "version": "35.0.0",
+  "description": "Udhaar — Keep clear records of money you lend and borrow. Web landing, Trust Center, Web Ledger, and Guest Confirmation Portal.",
+  "license": "MIT",
+  "author": "Jyotirmoy Bhowmik <admin@jyotirmoyb.com>",
+  "homepage": "https://udhaar.jyotirmoyb.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JyotirmoyBhowmik/Udhaar.git"
+  },
   "private": true,
   "scripts": {
     "build": "node scripts/build-web.js && node scripts/build-webapp.js",

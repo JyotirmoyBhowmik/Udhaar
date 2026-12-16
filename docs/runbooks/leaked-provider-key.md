@@ -37,7 +37,7 @@ When a secret key (Meta Graph API, AWS SES, Firebase Admin, or Cloud KMS) is lea
 5. Immediately click **Delete** on the old compromised key in GCP Console.
 
 ### 4. Cloud KMS Master Key (KEK) Compromise
-1. If the Cloud KMS master key itself is compromised, follow [`docs/runbooks/key-rotation.md`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/runbooks/key-rotation.md).
+1. If the Cloud KMS master key itself is compromised, follow [`docs/runbooks/key-rotation.md`](./key-rotation.md).
 2. Issue a new key version:
    ```bash
    gcloud kms keys versions create --key udhaar-master-kek --keyring udhaar-keyring-asia-south1 --location asia-south1
@@ -50,4 +50,4 @@ When a secret key (Meta Graph API, AWS SES, Firebase Admin, or Cloud KMS) is lea
 
 1. Review provider audit logs for any unauthorized API requests during the exposure window.
 2. Verify delivery status of all messages dispatched during the incident.
-3. If user personal data was exposed through unauthorized API queries, trigger [`docs/runbooks/data-breach.md`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/runbooks/data-breach.md).
+3. If user personal data was exposed through unauthorized API queries, trigger [`docs/runbooks/data-breach.md`](./data-breach.md).

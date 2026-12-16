@@ -80,6 +80,6 @@ Chosen Option: **Option 2 — Plain JavaScript Modules with Strict JSDoc and `ts
 ---
 
 ## 6. References
-- [Enterprise Production Standards (Rule 1.2 Schema Enforcement)](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/DATA_MODEL.md)
-- [Performance Budgets](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/launch-checklist.md)
-- [ADR-0001: Local-First Architecture](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/adr/0001-local-first-architecture.md)
+- [Enterprise Production Standards (Rule 1.2 Schema Enforcement)](../DATA_MODEL.md)
+- [Performance Budgets](../launch-checklist.md)
+- [ADR-0001: Local-First Architecture](./0001-local-first-architecture.md)

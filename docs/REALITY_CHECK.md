@@ -1,14 +1,14 @@
-# Udhaar — Reality Check & Architectural Audit (v34.0 Spark Mode)
+# Udhaar — Reality Check & Architectural Audit (v35.0 Spark Mode)
 
-**Document Version:** `34.0.0-AUDIT`  
-**Version Audited:** `versionName = "34.0"`, `versionCode = 34` (`app/build.gradle.kts`, `version.properties`, `package.json`)  
+**Document Version:** `35.0.0-AUDIT`  
+**Version Audited:** `versionName = "35.0"`, `versionCode = 35` (`app/build.gradle.kts`, `version.properties`, `package.json`)  
 **Scope:** End-to-end audit of `app/`, `baselineprofile/`, `firestore.rules`, `firestore.indexes.json`, `rules-tests/`, `web/`, `webapp/`, `.github/`, `docs/`, and `archive/`.
 
 ---
 
 ## 1. Executive Summary
 
-Udhaar v34.0 runs strictly on **local-first encrypted SQLCipher Room storage (v15)** plus the **Firebase Spark (Free) Tier** (Authentication, Firestore Security Rules & Indexes, and Firebase Hosting). In v34.0, end-to-end cloud sync (`schemaVersion = 2`) is wired directly into every normal Room write path (`LedgerRepository`, `PaymentRepository`, `PartyRepository`, `InstallmentRepository`, and `GuestWebRepository`) through a single `SyncEnqueuer` inside atomic Room `@Transaction`s.
+Udhaar v35.0 runs strictly on **local-first encrypted SQLCipher Room storage (`v14`)** plus the **Firebase Spark (Free) Tier** (Authentication, Firestore Security Rules & Indexes, and Firebase Hosting), and is published in **Production on Google Play** (`com.jyotirmoyb.udhaar`). End-to-end cloud sync (`schemaVersion = 2`) is wired directly into every normal Room write path (`LedgerRepository`, `PaymentRepository`, `PartyRepository`, `InstallmentRepository`, and `GuestWebRepository`) through a single `SyncEnqueuer` inside atomic Room `@Transaction`s.
 
 ---
 
@@ -25,7 +25,7 @@ Udhaar v34.0 runs strictly on **local-first encrypted SQLCipher Room storage (v1
 | **7** | **Real-Time Foreground Snapshot Listeners & Composite Indexes** (live listeners on `people`, `records`, `plans`, `events` ordered by `updatedAtMs` while app is open + periodic pull + tombstone handling + `firestore.indexes.json`) | `SyncTriggerManager.kt`, `FirestoreSyncTransport.kt`, `SyncRepository.kt`, `firestore.indexes.json` | `TwoDeviceSyncTest.kt` | **Verified** |
 | **8** | **Debug Sync Diagnostics Screen (`SyncDiagnosticsSheet`)** (signed-in `uid`, `email_verified` claim, Firestore database ID, outbox size, `LOCAL_ONLY` count, last errors, last cursor) | `SyncDiagnosticsSheet.kt`, `SyncModels.kt` (`SyncDiagnosticsSnapshot`), `AccountAndWebAccessSection.kt`, `AccountSignedInPanel.kt` | `AccountAndWebAccessSectionTest.kt` | **Verified** |
 | **9** | **Comprehensive Unit, Fake-Transport, Two-Device & Firestore Rules Tests** | `TwoDeviceSyncTest.kt`, `RoomMigration12To13Test.kt`, `ReleaseSmokeInstrumentedTest.kt`, `rules-tests/firestore-rules.test.js` | `./gradlew :app:testDebugUnitTest`, `npm run test:rules` | **Verified** |
-| **10** | **Version Bump to `34.0`** | `app/build.gradle.kts` (`versionCode = 34`, `versionName = "34.0"`), `version.properties`, `package.json`, `docs/REALITY_CHECK.md` | `ReleaseSmokeTest.kt` | **Verified** |
+| **10** | **Version Bump to `35.0` & Production Release** | `app/build.gradle.kts` (`versionCode = 35`, `versionName = "35.0"`), `version.properties`, `package.json`, `web/site-config.js`, `docs/REALITY_CHECK.md` | `ReleaseSmokeTest.kt`, `web-tests/landing_privacy_page.test.js` | **Verified** |
 
 ---
 
@@ -42,7 +42,7 @@ Udhaar v34.0 runs strictly on **local-first encrypted SQLCipher Room storage (v1
 
 ## 4. Security & Privacy Invariants
 
-1. **Local Storage Encryption:** 256-bit SQLCipher Room database (`UdhaarDatabase` v15) with fail-closed Android Keystore key wrapping (`EncryptedStorageManager.kt`).
+1. **Local Storage Encryption:** 256-bit SQLCipher Room database (`UdhaarDatabase` v14) with fail-closed Android Keystore key wrapping (`EncryptedStorageManager.kt`).
 2. **Zero-Knowledge Backups:** PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM (`DriveBackupCrypto.kt`) for local `.udhaar` and Google Drive `appDataFolder` backups.
 3. **Zero Unverified Cloud Access:** Every Firestore match rule in `firestore.rules` requires `request.auth != null && request.auth.token.email_verified == true`.
 4. **Zero-PII Logging:** All application log statements use `SafeLogger`, which scrubs phone numbers, emails, UPI IDs, amounts, and secrets before forwarding to `AppLogger`.

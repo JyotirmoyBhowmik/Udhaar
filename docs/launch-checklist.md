@@ -1,7 +1,7 @@
-# Udhaar — Production Launch Readiness Checklist (v32.0 Spark Mode)
+# Udhaar — Production Launch Readiness Checklist (v35.0 Spark Mode)
 
-**Document Version**: 32.0.0  
-**Target Release**: v32.0 (Spark Mode)  
+**Document Version**: 35.0.0  
+**Target Release**: v35.0 (Spark Mode — Production on Google Play)  
 **Target Region**: `asia-south1` (Mumbai, India)  
 **Classification**: PUBLIC RELEASE & AUDIT
 
@@ -45,9 +45,9 @@
 ---
 
 ## 5. Android Native Application Gate (Android Lead)
-- [x] **Room Schema v15 & Paging 3 Projections**: SQLCipher 256-bit Room database with Paging 3 projection queries (`TransactionHistoryProjection`, `PartySearchProjection`) replacing `SELECT *` for history and search. [Proof: `app/src/main/java/com/jyotirmoyb/udhaar/data/UdhaarDao.kt`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/data/repository/LedgerRepositoryTest.kt`]
+- [x] **Room Schema v14 & Paging 3 Projections**: SQLCipher 256-bit Room database with Paging 3 projection queries (`TransactionHistoryProjection`, `PartySearchProjection`) replacing `SELECT *` for history and search. [Proof: `app/src/main/java/com/jyotirmoyb/udhaar/data/UdhaarDao.kt`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/data/repository/LedgerRepositoryTest.kt`]
 - [x] **Baseline Profile & Startup Benchmark + Native Symbol Table**: Dedicated `baselineprofile` module with `BaselineProfileGenerator`, `StartupBenchmarks`, and `ndk { debugSymbolLevel = "SYMBOL_TABLE" }` on release builds. [Proof: `baselineprofile/src/main/java/com/jyotirmoyb/udhaar/baselineprofile/BaselineProfileGenerator.kt`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/performance/ColdStartPerformanceAndStrictModeTest.kt`]
-- [x] **Explicit Release Versioning (`32.0`) & Monotonic Guard**: `version.properties` + `app/build.gradle.kts` (`versionCode = 32`, `versionName = "32.0"`). [Proof: `version.properties`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/ReleaseSmokeTest.kt`]
+- [x] **Explicit Release Versioning (`35.0`) & Monotonic Guard**: `version.properties` + `app/build.gradle.kts` (`versionCode = 35`, `versionName = "35.0"`). [Proof: `version.properties`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/ReleaseSmokeTest.kt`]
 - [x] **Accessibility (TalkBack Semantics, Clickable Roles & `fontScale = 2.0f`)**: Audited `contentDescription`, semantic `Role` on clickables, and Robolectric TalkBack + `fontScale = 2.0f` UI tests across Home, Record, People, and Chat screens. [Proof: `app/src/main/java/com/jyotirmoyb/udhaar/ui/components/DashboardScreen.kt`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/ui/AccessibilityTalkBackFontScaleTest.kt`]
 - [x] **Modular UI/Security Files `< 600` Lines, Zero Detekt Warnings & CI Managed Device + Dependabot**: `VerificationSheets`, `CommunicationSheets`, and `EncryptedStorageManager` split under 600 lines; Detekt fails on any warning (`--max-issues 0`); `.github/dependabot.yml` and `managed-device-smoke-test` active in CI. [Proof: `.github/workflows/ci.yml`, Test: `web-tests/stage_s10_release.test.js`]
 - [x] **5-Language Android Translations CI Gate**: All strings translated across `en`, `hi`, `bn`, `as`, `ne` with CI failure on missing or untranslated keys. [Proof: `app/src/main/res/values/strings.xml`, Test: `app/src/test/java/com/jyotirmoyb/udhaar/ExampleUnitTest.kt`]

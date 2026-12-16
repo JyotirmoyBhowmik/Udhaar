@@ -2,6 +2,7 @@
   "name": "udhaar-rules-tests",
   "version": "1.0.0",
   "description": "Firestore Security Rules unit test suite for Udhaar Spark-mode",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "test": "node --test firestore-rules.test.js"

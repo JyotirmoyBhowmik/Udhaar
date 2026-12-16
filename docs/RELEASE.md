@@ -6,9 +6,9 @@ This document outlines the end-to-end production build, signing, versioning, env
 
 ## 1. Release Build Configuration
 
-The release build is configured in [`app/build.gradle.kts`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/build.gradle.kts) and enforces the following production standards:
+The release build is configured in [`app/build.gradle.kts`](../app/build.gradle.kts) and enforces the following production standards:
 
-- **R8 Full Mode**: Enabled in [`gradle.properties`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/gradle.properties) via `android.enableR8.fullMode=true` for aggressive dead-code elimination, bytecode optimization, and class shrinking.
+- **R8 Full Mode**: Enabled in [`gradle.properties`](../gradle.properties) via `android.enableR8.fullMode=true` for aggressive dead-code elimination, bytecode optimization, and class shrinking.
 - **Code Minification & Resource Shrinking**:
   - `isMinifyEnabled = true`
   - `isShrinkResources = true`
@@ -17,7 +17,7 @@ The release build is configured in [`app/build.gradle.kts`](file:///C:/Users/TES
 - **Debug Code Path Elimination**:
   - `BuildConfig.DEBUG` is false in release builds, automatically dropping cleartext `http://` deep-link testing schemes, localhost origins, and debug App Check tokens.
   - Logging via `AppLogger` automatically silences verbose, debug, and info messages in release builds and strips all PII (names, phone numbers, emails, notes, amounts).
-- **ProGuard / R8 Keep Rules**: Defined in [`app/proguard-rules.pro`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/proguard-rules.pro):
+- **ProGuard / R8 Keep Rules**: Defined in [`app/proguard-rules.pro`](../app/proguard-rules.pro):
   - **Room Database**: Retains `@Entity`, `@Dao`, `RoomDatabase`, and `TypeConverter` classes.
   - **Firebase Firestore Models**: Retains JavaBean properties, getters, setters, and annotations (`@PropertyName`, `@DocumentId`, `@ServerTimestamp`, `@Exclude`, `@IgnoreExtraProperties`) for `CloudSharedRecord`, `CloudUserProfile`, `GuestActionV1`, etc.
   - **Serialization**: Retains `@Serializable` classes and companion `$$serializer` instances for `SyncModels`.
@@ -52,7 +52,7 @@ keytool -genkey -v -keystore my-upload-key.jks \
 ```
 
 ### C. Keystore Credentials Configuration
-Release signing configuration reads credentials dynamically from **environment variables** or [`local.properties`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/local.properties):
+Release signing configuration reads credentials dynamically from **environment variables** or `local.properties`:
 
 | Property / Environment Variable | Description | Example |
 | :--- | :--- | :--- |
@@ -80,7 +80,7 @@ env:
 ```
 
 > [!IMPORTANT]
-> **Keystore Security**: Keystore files and passwords must NEVER be committed to Git. [`.gitignore`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/.gitignore) strictly ignores `*.keystore`, `*.jks`, and `local.properties`. If credentials are omitted, the build automatically falls back to `debug.keystore` for local testing.
+> **Keystore Security**: Keystore files and passwords must NEVER be committed to Git. [`.gitignore`](../.gitignore) strictly ignores `*.keystore`, `*.jks`, and `local.properties`. If credentials are omitted, the build automatically falls back to `debug.keystore` for local testing.
 
 ---
 
@@ -108,8 +108,8 @@ To ensure automated unit tests, Robolectric tests, and local development never t
 
 | Environment | Purpose | Firebase Project ID | Configuration Source |
 | :--- | :--- | :--- | :--- |
-| **Production** | Live end-user Google Play releases | `gen-lang-client-0216629575` | [`app/src/release/google-services.json`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/src/release/google-services.json) and [`app/google-services.json`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/google-services.json) |
-| **Development** | Debug builds and manual device testing | `udhaar-spark-dev` | [`app/src/debug/google-services.json`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/src/debug/google-services.json) |
+| **Production** | Live end-user Google Play releases | `gen-lang-client-0216629575` | `app/src/release/google-services.json` and `app/google-services.json` |
+| **Development** | Debug builds and manual device testing | `udhaar-spark-dev` | `app/src/debug/google-services.json` |
 | **Automated Tests** | Robolectric & JUnit test suites | `demo-no-project` | `FirestoreEmulatorTestBase` routing to local emulator (`127.0.0.1:8085`) |
 
 The Google Services Gradle plugin automatically selects `app/src/release/google-services.json` when building release bundles and `app/src/debug/google-services.json` when building debug APKs.
@@ -142,12 +142,12 @@ This bundle contains compiled DEX code minified with R8, compressed resources, t
 ## 6. Baseline Profile & Cold Start Performance
 
 1. **Baseline Profile**:
-   - Location: [`app/src/main/baseline-prof.txt`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/src/main/baseline-prof.txt).
+   - Location: [`app/src/main/baseline-prof.txt`](../app/src/main/baseline-prof.txt).
    - Pre-compiles critical startup execution paths (`UdhaarApplication`, `MainActivity`, `UdhaarViewModel`, `UdhaarDatabase`, `EncryptedStorageManager`, Material3 theme composables, and `GuestActionV1` deserializers).
    - Improves cold-start application launch speed by up to 30% on Android 7.0+ devices via Ahead-Of-Time (AOT) compilation during installation.
 
 2. **Cold Start StrictMode**:
-   - Configured in [`UdhaarApplication.kt`](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/app/src/main/java/com/jyotirmoyb/udhaar/UdhaarApplication.kt) under `BuildConfig.DEBUG`.
+   - Configured in [`UdhaarApplication.kt`](../app/src/main/java/com/jyotirmoyb/udhaar/UdhaarApplication.kt) under `BuildConfig.DEBUG`.
    - Thread policy detects disk reads, writes, and network operations on the main UI thread.
    - All Room database queries, SQLCipher key derivation, and cryptographic payload generation are dispatched strictly off the main thread onto background workers (`Dispatchers.IO`), ensuring smooth startup and zero main-thread blocking.
 

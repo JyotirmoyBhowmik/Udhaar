@@ -63,4 +63,4 @@ If abnormal traffic or abuse causes premature quota exhaustion:
    - If community growth consistently exceeds 50,000 reads/day:
      - Link a Google Cloud Billing account in the Firebase Console (upgrading to Blaze plan).
      - Update Remote Config parameter `UDHAAR_TIER = "blaze"`.
-     - Follow migration steps in [ADR 0008](file:///C:/Users/TEST/antigravity/Udhaar-2026-11-03-5112b/docs/adr/0008-spark-mode-zero-cost-tier.md).
+     - Follow migration steps in [ADR 0008](./adr/0008-spark-mode-zero-cost-tier.md).
